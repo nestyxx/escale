@@ -44,7 +44,7 @@ Journal : `C:\ProgramData\Escale\session.log` (horodaté, étapes, erreurs). **J
 1. Créez le compte et le tailnet ; activez **MagicDNS**.
 2. **ACL** : *Access controls → JSON editor* → collez [`tailscale-acl.example.hujson`](tailscale-acl.example.hujson) (copiez-le en `tailscale-acl.hujson`, ignoré par git, et mettez les adresses de vos techniciens). Elle **remplace la politique par défaut « tout autorisé »** et ne permet que `group:techs` → `tag:support-client:22`. Un client ne peut rien initier et les clients ne se voient pas. Ajoutez dans `group:techs` l'adresse de chaque technicien. Les `tests` intégrés doivent passer.
 3. **Poste technicien** : installez Tailscale et connectez-vous avec votre compte (aucun tag à poser : l'ACL repose sur l'identité). Un technicien supplémentaire = une invitation + une adresse dans `group:techs`.
-4. **Clés d'auth** : le broker les crée par l'API (OAuth client, droit *Auth Keys : write*, tag `tag:support-client`). À la main (mode direct) : *Settings → Keys → Generate auth key* avec **Reusable : OFF, Ephemeral : ON, Pre-approved : ON, Tags : `tag:support-client`, expiration ≈ 15 min**.
+4. **Clés d'auth** : le broker les crée par l'API (OAuth client, droit *Auth Keys : write*, tag `tag:support-client`). À la main (mode direct) : *Settings → Keys → Generate auth key* avec **Reusable : OFF, Ephemeral : ON, Tags : `tag:support-client`** ; la console impose une expiration d'**au moins 1 jour** (le broker, lui, fixe 15 min par l'API) : supprimez la clé après le test. Le tag n'est proposé qu'une fois l'ACL enregistrée.
 
 ## 2. Clés SSH
 **Les postes clients ne génèrent aucune clé.** Seule la **clé publique** du technicien est posée chez le client, le temps de la session.
