@@ -3,12 +3,12 @@
 Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorized, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (`tag:arobase-tech`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
 
 ## 0. Avant
-- [ ] `Invoke-Pester tests` (Pester 5) vert sur le poste de dev ; `-DryRun -NoGui` lu et compris.
+- [ ] `cargo test` vert sur le poste de dev ; `escale.exe --dry-run --auth-key tskey-auth-x… --pubkey-file k.pub` (build debug) lu et compris.
 - [ ] Sur la VM : noter l'état initial : `Get-Service sshd`, `Get-WindowsCapability -Online -Name OpenSSH.Server*`, `Get-NetFirewallRule -DisplayName 'OpenSSH*'`, présence de `C:\ProgramData\ssh`, de Tailscale, `Get-ScheduledTask Escale*`.
 
 ## 1. Lancement (client)
-- [ ] Double-clic sur l'exe/script : UAC demandé ; refus UAC → message clair, rien modifié.
-- [ ] Fenêtre en français, texte rassurant, **rien ne démarre** avant « Autoriser » ; « Annuler » ferme sans rien faire.
+- [ ] Double-clic sur Escale.exe : UAC demandé ; refus UAC → message clair, rien modifié.
+- [ ] Fenêtre minuscule fixe (non redimensionnable), en français, texte rassurant, **rien ne démarre** avant « Autoriser » ; « Annuler » ferme sans rien faire.
 - [ ] Code mal formé → message d'erreur, aucune modification. Clé déjà utilisée/expirée → échec propre + retour arrière (rien de résiduel).
 - [ ] Code valide → progression, puis « Session active », nom Tailscale du poste lisible, compte à rebours, bouton « Terminer maintenant ».
 - [ ] `session.log` : horodaté, étapes visibles, **aucune** clé (`Select-String tskey C:\ProgramData\Escale\session.log` → vide).
@@ -36,11 +36,11 @@ Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorize
 
 ## 5. Fins de session (rejouer 5a → 5e, un point de contrôle chacun)
 - [ ] 5a **Bouton** « Terminer maintenant ».
-- [ ] 5b **Expiration** (lancer avec `-MaxMinutes 5`).
+- [ ] 5b **Expiration** (lancer avec `--max-minutes 5`).
 - [ ] 5c **Fermeture de la fenêtre** (confirmation demandée).
-- [ ] 5d **Plantage** : tuer le processus du script (`Stop-Process`) → la tâche de secours nettoie à l'expiration (`-MaxMinutes 5`) ; ou lancer `Start-ScheduledTask Escale-Cleanup`.
+- [ ] 5d **Plantage** : tuer le processus du script (`Stop-Process`) → la tâche de secours nettoie à l'expiration (`--max-minutes 5`) ; ou lancer `Start-ScheduledTask Escale-Cleanup`.
 - [ ] 5e **Redémarrage** en pleine session → au démarrage la tâche nettoie.
-- [ ] 5f `-Cleanup` lancé à la main deux fois de suite (idempotence, aucune erreur).
+- [ ] 5f `--cleanup` lancé à la main deux fois de suite (idempotence, aucune erreur).
 - [ ] 5g Échec en cours d'installation (couper le réseau pendant le téléchargement) → retour arrière automatique.
 
 ## 6. Vérification « il ne reste RIEN » (après chaque fin)
@@ -62,7 +62,7 @@ Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si ins
 - [ ] `session.log` conservé, sans secret.
 
 ## 7. Cas limites
-- [ ] Compte Entra ID (`AzureAD\prenom`) / domaine : `AllowUsers` accepte-t-il le format ? Sinon `-AllowUser`.
+- [ ] Compte Entra ID (`AzureAD\prenom`) / domaine : `AllowUsers` accepte-t-il le format ? Sinon `--allow-user`.
 - [ ] Proxy d'entreprise / pas d'accès à `pkgs.tailscale.com` → message clair + repli winget.
 - [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : repli (clé en argument, avertissement journalisé).
 - [ ] Antivirus / SmartScreen sur l'exe non signé (voir README, signature).

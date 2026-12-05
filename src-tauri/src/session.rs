@@ -1,0 +1,345 @@
+//! Cycle de vie d'une session : démarrage (avec retour arrière) et nettoyage idempotent.
+use crate::{sshcfg, util::*};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    fs,
+    os::windows::process::CommandExt,
+    path::PathBuf,
+    process::Command,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+
+pub const TASK: &str = "Escale-Cleanup";
+pub const FW_RULE: &str = "Escale SSH (Tailscale uniquement)";
+pub const DEFAULT_MAX: u32 = 120;
+
+#[derive(Serialize, Deserialize, Default, Clone, Debug)]
+#[serde(default)]
+pub struct State {
+    pub started_ms: i64,
+    pub expires_ms: i64,
+    pub installed_tailscale: bool,
+    pub installed_openssh: bool,
+    pub sshd_prev_start: String,
+    pub sshd_prev_running: bool,
+    pub default_fw_was_enabled: bool,
+    pub ts_hostname: String,
+    pub ts_dns: String,
+    pub ts_ip: String,
+    pub allow_user: String,
+    pub active: bool,
+}
+
+#[derive(Debug)]
+pub struct Config {
+    pub pubkey: String,
+    pub max_minutes: u32,
+    pub allow_user: Option<String>,
+}
+
+pub fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
+
+pub fn load_state() -> Option<State> { serde_json::from_str(&fs::read_to_string(state_file()).ok()?).ok() }
+fn save_state(s: &State) {
+    if dry() { return; }
+    if let Ok(j) = serde_json::to_string_pretty(s) { let _ = fs::write(state_file(), j); }
+}
+
+fn hostname() -> String {
+    let pc: String = std::env::var("COMPUTERNAME").unwrap_or_else(|_| "pc".into()).to_lowercase()
+        .chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(20).collect();
+    let mut x = (now_ms() as u64) ^ ((std::process::id() as u64) << 20) ^ 0x9E37_79B9_7F4A_7C15;
+    let mut suf = String::new();
+    for _ in 0..4 {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        suf.push(b"abcdefghijklmnopqrstuvwxyz0123456789"[(x % 36) as usize] as char);
+    }
+    format!("support-{pc}-{suf}")
+}
+
+/// `tailscale status --json` (stdout seul), ou None.
+fn ts_json() -> Option<Value> {
+    let exe = tailscale_exe();
+    if !exe.exists() { return None; }
+    let out = Command::new(exe).args(["status", "--json"]).creation_flags(0x0800_0000).output().ok()?;
+    serde_json::from_slice(&out.stdout).ok()
+}
+
+fn read(p: &PathBuf) -> String { fs::read_to_string(p).unwrap_or_default() }
+
+// ---------------------------------------------------------------------------------------------
+// DÉMARRAGE
+// ---------------------------------------------------------------------------------------------
+pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, String> {
+    if !dry() && !sshcfg::valid_authkey(key) { return Err("Ce code de session n'a pas le bon format.".into()); }
+    let pubkey = sshcfg::validate_pubkey(&cfg.pubkey)?;
+    if load_state().map(|s| s.active).unwrap_or(false) { return Err("Une session est déjà active. Fermez-la d'abord.".into()); }
+    if let Some(j) = ts_json() {
+        let b = j["BackendState"].as_str().unwrap_or("");
+        if b == "Running" || b == "Starting" {
+            return Err("Tailscale est déjà connecté à un autre réseau sur ce poste. Arrêt pour ne pas le perturber : contactez le technicien.".into());
+        }
+    }
+    let user = match &cfg.allow_user {
+        Some(u) if !u.is_empty() => u.clone(),
+        _ => {
+            let n = ps("[Security.Principal.WindowsIdentity]::GetCurrent().Name")?;
+            let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+            match n.split_once('\\') { Some((d, u)) if d.eq_ignore_ascii_case(&pc) => u.to_string(), _ => n }
+        }
+    };
+    let host = hostname();
+    let max = cfg.max_minutes.clamp(5, 480);
+    let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), ts_hostname: host.clone(), ..Default::default() };
+    info(&format!("Début de session : durée max {max} min, compte SSH '{user}', hôte '{host}'."));
+
+    if dry() {
+        log("DRYRUN", &format!("[SIMULATION] Créer {} (accès SYSTEM + Administrateurs) et state.json", work_dir().display()));
+    } else {
+        fs::create_dir_all(tmp_dir()).map_err(|e| e.to_string())?;
+        lock_dir(&work_dir())?;
+        save_state(&st);
+    }
+    match run_steps(&mut st, &pubkey, key, &user, &host, max, progress) {
+        Ok(()) => {
+            st.active = true;
+            if dry() { st.ts_dns = "(simulation)".into(); log("DRYRUN", "[SIMULATION] Afficher le nom du poste et le compte à rebours"); }
+            else { save_state(&st); info(&format!("Session ACTIVE : {} ({}), expire dans {max} min.", st.ts_dns, st.ts_ip)); }
+            Ok(st)
+        }
+        Err(e) => {
+            error(&format!("Échec au démarrage : {e} — retour arrière."));
+            if !dry() { cleanup(); }
+            Err(e)
+        }
+    }
+}
+
+fn run_steps(st: &mut State, pubkey: &str, key: &str, user: &str, host: &str, max: u32, progress: &dyn Fn(&str)) -> Result<(), String> {
+    // 1. Tâche de secours AVANT toute modification
+    progress("Mise en place de la protection de fin de session…");
+    let at = (chrono::Local::now() + chrono::Duration::minutes(max as i64)).format("%Y-%m-%dT%H:%M:%S").to_string();
+    step(&format!("Tâche planifiée de secours '{TASK}' (SYSTEM) : expiration {at} + au démarrage"), || {
+        fs::create_dir_all(bin_dir()).map_err(|e| e.to_string())?;
+        let copy = bin_dir().join("Escale.exe");
+        fs::copy(std::env::current_exe().map_err(|e| e.to_string())?, &copy).map_err(|e| e.to_string())?;
+        ps(&format!(
+            "$a=New-ScheduledTaskAction -Execute '{exe}' -Argument '--cleanup'; \
+             $t=@((New-ScheduledTaskTrigger -Once -At ([datetime]'{at}')),(New-ScheduledTaskTrigger -AtStartup)); \
+             $p=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; \
+             $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15); \
+             Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null",
+            exe = copy.display()
+        )).map(|_| ())
+    })?;
+
+    // 2. Tailscale
+    progress("Préparation de Tailscale (cela peut prendre une minute)…");
+    if tailscale_exe().exists() {
+        info("Tailscale déjà installé : conservé à la fin.");
+    } else {
+        st.installed_tailscale = true;
+        save_state(st);
+        step("Télécharger Tailscale (pkgs.tailscale.com), vérifier la signature Authenticode, installer (repli winget)", || {
+            ps(&format!(r#"
+[Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
+$arch = if($env:PROCESSOR_ARCHITECTURE -eq 'ARM64'){{'arm64'}}else{{'amd64'}}
+$msi = Join-Path '{tmp}' 'tailscale.msi'
+try {{
+  Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup-latest-$arch.msi" -OutFile $msi -UseBasicParsing
+  $sig = Get-AuthenticodeSignature $msi
+  if($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Tailscale'){{ throw "Signature invalide ($($sig.Status))" }}
+  $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart TS_NOLAUNCH=true" -Wait -PassThru
+  if($p.ExitCode -notin 0,3010){{ throw "msiexec $($p.ExitCode)" }}
+}} catch {{
+  if(-not (Get-Command winget.exe -EA SilentlyContinue)){{ throw "Installation de Tailscale impossible : $($_.Exception.Message)" }}
+  winget.exe install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+}} finally {{ Remove-Item $msi -Force -EA SilentlyContinue }}
+Start-Service Tailscale -EA SilentlyContinue
+"#, tmp = tmp_dir().display()))?;
+            if tailscale_exe().exists() { Ok(()) } else { Err("Tailscale introuvable après installation.".to_string()) }
+        })?;
+    }
+
+    // 3. OpenSSH Server
+    progress("Préparation du service de connexion sécurisée…");
+    let svc = ps("$s=Get-Service sshd -EA SilentlyContinue; if($s){\"$($s.StartType)|$($s.Status)\"}else{'absent'}")?;
+    if svc == "absent" {
+        st.installed_openssh = true;
+        st.sshd_prev_start = "Disabled".into();
+        save_state(st);
+        step("Installer OpenSSH.Server (Add-WindowsCapability)", || {
+            ps("Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null; if(-not (Get-Service sshd -EA SilentlyContinue)){throw 'Service sshd introuvable après installation.'}").map(|_| ())
+        })?;
+    } else {
+        info("OpenSSH Server déjà présent : état d'origine restauré à la fin.");
+        let (a, b) = svc.split_once('|').unwrap_or(("Manual", "Stopped"));
+        st.sshd_prev_start = a.to_string();
+        st.sshd_prev_running = b == "Running";
+        save_state(st);
+    }
+
+    // 4. Configuration SSH
+    progress("Configuration de la sécurité…");
+    step(&format!("Durcir sshd_config (clé publique seule, AllowUsers {user}, journaux INFO)"), || {
+        fs::create_dir_all(ssh_dir()).map_err(|e| e.to_string())?;
+        if !sshd_config().exists() {
+            let def = sshd_exe().with_file_name("sshd_config_default");
+            if def.exists() { fs::copy(&def, sshd_config()).map_err(|e| e.to_string())?; } else { fs::write(sshd_config(), "").map_err(|e| e.to_string())?; }
+        }
+        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, None)).map_err(|e| e.to_string())
+    })?;
+    step("Poser la clé publique Arobase dans administrators_authorized_keys (SYSTEM + Administrateurs)", || {
+        fs::create_dir_all(ssh_dir()).map_err(|e| e.to_string())?;
+        fs::write(admin_keys(), sshcfg::add_key(&read(&admin_keys()), pubkey)).map_err(|e| e.to_string())?;
+        lock_file(&admin_keys())
+    })?;
+    step("Pare-feu : port 22 UNIQUEMENT depuis 100.64.0.0/10 (règle ouverte d'origine désactivée)", || {
+        let was = ps(&format!(
+            "$d=Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -EA SilentlyContinue; $was=$false; \
+             if($d){{ $was=($d.Enabled -eq 'True'); if($was){{ Disable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' }} }}; \
+             Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue | Remove-NetFirewallRule; \
+             New-NetFirewallRule -DisplayName '{FW_RULE}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22 -RemoteAddress '100.64.0.0/10' -Profile Any -Description 'Temporaire - support Arobase' | Out-Null; \
+             Write-Output $was"))?;
+        st.default_fw_was_enabled = was.eq_ignore_ascii_case("true");
+        save_state(st);
+        Ok(())
+    })?;
+
+    // 5. Connexion Tailscale
+    progress("Connexion au réseau sécurisé Arobase…");
+    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false (clé masquée)"), || {
+        let ts = tailscale_exe();
+        let ver = run(&ts, &["version"])?.1;
+        let nums: Vec<u32> = ver.lines().next().unwrap_or("").split('.').take(2).filter_map(|x| x.trim().parse().ok()).collect();
+        let by_file = nums.len() == 2 && (nums[0], nums[1]) >= (1, 80);
+        let key_file = tmp_dir().join("k.tmp");
+        let hn = format!("--hostname={host}");
+        let auth = if by_file {
+            fs::write(&key_file, key).map_err(|e| e.to_string())?;
+            format!("--auth-key=file:{}", key_file.display())
+        } else {
+            warn("Tailscale < 1.80 : clé passée en argument (visible brièvement dans les processus).");
+            format!("--auth-key={key}")
+        };
+        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--reset", &auth]);
+        let _ = fs::remove_file(&key_file);
+        let (code, out) = r?;
+        if code != 0 { return Err(format!("tailscale up a échoué : {out}")); }
+        for _ in 0..30 {
+            if let Some(j) = ts_json() {
+                if j["BackendState"] == "Running" {
+                    let ip = j["Self"]["TailscaleIPs"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).find(|s| s.contains('.'))).map(String::from);
+                    if let Some(ip) = ip {
+                        st.ts_ip = ip;
+                        st.ts_dns = j["Self"]["DNSName"].as_str().unwrap_or(host).trim_end_matches('.').to_string();
+                        save_state(st);
+                        return Ok(());
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        Err("Tailscale ne s'est pas connecté (code expiré, déjà utilisé ou réseau bloqué ?).".to_string())
+    })?;
+
+    // 6. sshd : écoute sur l'adresse Tailscale uniquement, validation, démarrage
+    step("Restreindre sshd à l'adresse Tailscale, valider la config (sshd -t), démarrer sshd", || {
+        let ip = st.ts_ip.clone();
+        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, Some(&ip))).map_err(|e| e.to_string())?;
+        let (c, o) = run(&sshd_exe(), &["-t"])?;
+        if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
+        ps("Set-Service sshd -StartupType Manual; Start-Service sshd; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
+    })
+}
+
+// ---------------------------------------------------------------------------------------------
+// NETTOYAGE (idempotent ; chaque étape isolée)
+// ---------------------------------------------------------------------------------------------
+fn attempt(label: &str, f: impl FnOnce() -> Result<(), String>) {
+    if dry() { log("DRYRUN", &format!("[SIMULATION] {label}")); return; }
+    match f() {
+        Ok(()) => info(&format!("Nettoyage OK : {label}")),
+        Err(e) => error(&format!("Nettoyage ÉCHEC ({label}) : {e}")),
+    }
+}
+
+pub fn cleanup() {
+    // Verrou simple entre processus (interface / tâche de secours)
+    let lock = work_dir().join("cleanup.lock");
+    if !dry() {
+        for _ in 0..30 {
+            if fs::OpenOptions::new().write(true).create_new(true).open(&lock).is_ok() { break; }
+            if fs::metadata(&lock).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).map(|e| e > Duration::from_secs(300)).unwrap_or(false) { let _ = fs::remove_file(&lock); }
+            std::thread::sleep(Duration::from_secs(1));
+        }
+    }
+    info("Nettoyage : début.");
+    let st = load_state();
+
+    if st.is_some() {
+        attempt("arrêt de sshd", || ps("$s=Get-Service sshd -EA SilentlyContinue; if($s -and $s.Status -ne 'Stopped'){Stop-Service sshd -Force}").map(|_| ()));
+    }
+    attempt("retrait du bloc sshd_config", || {
+        if sshd_config().exists() { fs::write(sshd_config(), sshcfg::remove_block(&read(&sshd_config()))).map_err(|e| e.to_string())?; }
+        Ok(())
+    });
+    attempt("retrait de la clé publique", || {
+        if admin_keys().exists() {
+            let rest = sshcfg::remove_key(&read(&admin_keys()));
+            if rest.trim().is_empty() { fs::remove_file(admin_keys()).map_err(|e| e.to_string())?; }
+            else { fs::write(admin_keys(), rest).map_err(|e| e.to_string())?; lock_file(&admin_keys())?; }
+        }
+        Ok(())
+    });
+    let reenable = st.as_ref().map(|s| s.default_fw_was_enabled).unwrap_or(false);
+    attempt("suppression de la règle de pare-feu", || {
+        let mut s = format!("Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue | Remove-NetFirewallRule;");
+        if reenable { s.push_str(" Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -EA SilentlyContinue;"); }
+        ps(&s).map(|_| ())
+    });
+    if let Some(s) = &st {
+        let prev = match s.sshd_prev_start.as_str() { "Automatic" | "Manual" | "Disabled" => s.sshd_prev_start.clone(), _ => "Disabled".into() };
+        let running = s.sshd_prev_running;
+        attempt("état d'origine de sshd", || {
+            ps(&format!("if(Get-Service sshd -EA SilentlyContinue){{ Set-Service sshd -StartupType {prev}; {} }}", if running { "Start-Service sshd" } else { "" })).map(|_| ())
+        });
+    }
+    let ours = st.as_ref().map(|s| !s.ts_hostname.is_empty()).unwrap_or(false)
+        || ts_json().and_then(|j| j["Self"]["HostName"].as_str().map(|h| h.starts_with("support-"))).unwrap_or(false);
+    if ours {
+        attempt("tailscale logout (suppression du nœud éphémère)", || {
+            if tailscale_exe().exists() { let _ = run(&tailscale_exe(), &["logout"])?; }
+            Ok(())
+        });
+    }
+    if st.as_ref().map(|s| s.installed_tailscale).unwrap_or(false) {
+        attempt("désinstallation de Tailscale (installé par Escale)", || {
+            ps(r#"$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -eq 'Tailscale' } | Select-Object -First 1
+if($e -and $e.PSChildName -match '^\{'){ Start-Process msiexec.exe -ArgumentList "/x $($e.PSChildName) /qn /norestart" -Wait }
+elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e.UninstallString) /quiet" -Wait }"#).map(|_| ())
+        });
+    }
+    if st.as_ref().map(|s| s.installed_openssh).unwrap_or(false) {
+        attempt("désinstallation d'OpenSSH Server (installé par Escale)", || {
+            ps("Remove-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null").map(|_| ())?;
+            let _ = fs::remove_dir_all(ssh_dir());
+            Ok(())
+        });
+    }
+    attempt("suppression des fichiers temporaires", || { let _ = fs::remove_dir_all(tmp_dir()); let _ = fs::remove_dir_all(tools_dir()); Ok(()) });
+    attempt("suppression de la tâche planifiée de secours", || ps(&format!("Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -EA SilentlyContinue")).map(|_| ()));
+    attempt("suppression de l'état de session", || { let _ = fs::remove_file(state_file()); Ok(()) });
+    attempt("suppression de la copie de secours de l'exe", || {
+        let running_from_bin = std::env::current_exe().map(|p| p.starts_with(bin_dir())).unwrap_or(false);
+        if running_from_bin {
+            // On ne peut pas effacer l'exe en cours d'exécution : suppression différée.
+            let cmd = format!("ping -n 5 127.0.0.1 >nul & rmdir /s /q \"{}\"", bin_dir().display());
+            Command::new("cmd.exe").args(["/c", &cmd]).creation_flags(0x0800_0000).spawn().map_err(|e| e.to_string())?;
+        } else { let _ = fs::remove_dir_all(bin_dir()); }
+        Ok(())
+    });
+    info("Nettoyage : terminé. (Le journal session.log est conservé.)");
+    if !dry() { let _ = fs::remove_file(&lock); }
+}

@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escale</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>Escale</h1>
+
+  <section id="v-form">
+    <p class="intro">Un technicien Arobase va se connecter à votre poste pour un diagnostic. Vous pouvez arrêter à tout moment.</p>
+    <label for="code">Code de session</label>
+    <input id="code" type="password" autocomplete="off" spellcheck="false">
+    <p id="err" class="err" hidden></p>
+    <button id="go" class="primary">Autoriser</button>
+  </section>
+
+  <section id="v-wait" hidden>
+    <p id="progress" class="intro">Préparation…</p>
+    <div class="bar"><i></i></div>
+  </section>
+
+  <section id="v-live" hidden>
+    <p class="intro">Session active. Donnez ce nom au technicien :</p>
+    <button id="name" class="name" title="Cliquer pour copier"></button>
+    <p id="count" class="count"></p>
+    <button id="stop" class="danger">Terminer maintenant</button>
+  </section>
+
+  <section id="v-end" hidden>
+    <p id="endmsg" class="intro"></p>
+    <button id="quit" class="primary">Fermer</button>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,7 +1,9 @@
 escale.config.json
+escale.pub
 *.pub
 *.key
 *.pem
 *.pfx
-Escale.exe
 dist/
+src-tauri/target/
+src-tauri/gen/

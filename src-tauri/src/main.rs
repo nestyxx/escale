@@ -1,0 +1,123 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Escale : petite fenêtre fixe (nom + code à donner au technicien) ; --cleanup / --dry-run en ligne de commande.
+mod credentials;
+mod session;
+mod sshcfg;
+mod util;
+
+use serde::Serialize;
+use session::{Config, DEFAULT_MAX};
+use std::sync::{Arc, Mutex};
+use tauri::{Emitter, Manager, State as TState, WindowEvent};
+
+extern "system" { fn AttachConsole(pid: u32) -> i32; }
+
+struct Shared {
+    cfg: Config,
+    active: Mutex<Option<session::State>>,
+}
+type Sh = Arc<Shared>;
+
+#[derive(Serialize)]
+struct Info { name: String, ip: String, ends_at_ms: i64 }
+
+fn emit(app: &tauri::AppHandle, ev: &str, msg: &str) { let _ = app.emit(ev, msg.to_string()); }
+
+#[tauri::command]
+async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) -> Result<Info, String> {
+    let shared = sh.inner().clone();
+    let app2 = app.clone();
+    let st = tauri::async_runtime::spawn_blocking(move || {
+        let c = credentials::get_session_credentials(credentials::Provider::Manual, &shared.cfg, &code)?;
+        session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
+    }).await.map_err(|e| e.to_string())??;
+    let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms };
+    *sh.active.lock().unwrap() = Some(st);
+    // Surveillance : expiration, ou nettoyage fait par la tâche de secours
+    let shared = sh.inner().clone();
+    std::thread::spawn(move || loop {
+        std::thread::sleep(std::time::Duration::from_secs(2));
+        let ends = match shared.active.lock().unwrap().as_ref() { Some(s) => s.expires_ms, None => return };
+        if session::now_ms() >= ends {
+            end(&shared, &app, "La durée maximale est atteinte. La session est terminée et votre poste est nettoyé.");
+            return;
+        }
+        if !util::state_file().exists() {
+            *shared.active.lock().unwrap() = None;
+            emit(&app, "ended", "La session est terminée.");
+            return;
+        }
+    });
+    Ok(info)
+}
+
+fn end(sh: &Sh, app: &tauri::AppHandle, msg: &str) {
+    if sh.active.lock().unwrap().take().is_some() { session::cleanup(); }
+    emit(app, "ended", msg);
+}
+
+#[tauri::command]
+async fn end_session(app: tauri::AppHandle, sh: TState<'_, Sh>) -> Result<(), String> {
+    let shared = sh.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || end(&shared, &app, "La session est terminée. Votre poste a été nettoyé. Merci !"))
+        .await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn quit(app: tauri::AppHandle) { app.exit(0); }
+
+fn arg_value(args: &[String], name: &str) -> Option<String> {
+    args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let has = |f: &str| args.iter().any(|a| a == f);
+    let cli = has("--cleanup") || has("--dry-run") || has("--help");
+    if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
+    if has("--help") {
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--auth-key K (avec --dry-run)]");
+        return;
+    }
+    util::set_dry(has("--dry-run"));
+
+    let pubkey = match arg_value(&args, "--pubkey-file") {
+        Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| { eprintln!("{f} : {e}"); String::new() }),
+        None => env!("ESCALE_PUBKEY").to_string(),
+    };
+    let cfg = Config {
+        pubkey,
+        max_minutes: arg_value(&args, "--max-minutes").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_MAX),
+        allow_user: arg_value(&args, "--allow-user"),
+    };
+
+    if has("--cleanup") { util::info("Nettoyage demandé (--cleanup)."); session::cleanup(); return; }
+    if has("--dry-run") {
+        let key = arg_value(&args, "--auth-key").unwrap_or_default();
+        let c = match credentials::get_session_credentials(credentials::Provider::Manual, &cfg, &key) { Ok(c) => c, Err(e) => { eprintln!("ERREUR : {e}"); return; } };
+        match session::start(&c.cfg, &c.auth_key, &|m| println!("… {m}")) {
+            Ok(_) => { session::cleanup(); }
+            Err(e) => eprintln!("ERREUR : {e}"),
+        }
+        return;
+    }
+
+    let shared: Sh = Arc::new(Shared { cfg, active: Mutex::new(None) });
+    tauri::Builder::default()
+        .manage(shared)
+        .invoke_handler(tauri::generate_handler![start_session, end_session, quit])
+        .on_window_event(|w, ev| {
+            if let WindowEvent::CloseRequested { api, .. } = ev {
+                let sh: Sh = w.state::<Sh>().inner().clone();
+                let active = sh.active.lock().unwrap().is_some();
+                if active {
+                    // Fermer la fenêtre met fin à la session : nettoyage puis sortie.
+                    api.prevent_close();
+                    let app = w.app_handle().clone();
+                    std::thread::spawn(move || { end(&sh, &app, ""); app.exit(0); });
+                }
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("erreur au lancement d'Escale");
+}

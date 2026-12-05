@@ -1,0 +1,136 @@
+//! Utilitaires : chemins, journal (sans secret), exécution PowerShell, mode simulation.
+use std::{
+    env, fs,
+    io::Write,
+    os::windows::process::CommandExt,
+    path::PathBuf,
+    process::Command,
+    sync::atomic::{AtomicBool, Ordering},
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+static DRY: AtomicBool = AtomicBool::new(false);
+
+pub fn set_dry(v: bool) { DRY.store(v, Ordering::Relaxed) }
+pub fn dry() -> bool { DRY.load(Ordering::Relaxed) }
+
+pub fn program_data() -> PathBuf { PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into())) }
+pub fn work_dir() -> PathBuf { program_data().join("Escale") }
+pub fn log_file() -> PathBuf { work_dir().join("session.log") }
+pub fn state_file() -> PathBuf { work_dir().join("state.json") }
+pub fn tmp_dir() -> PathBuf { work_dir().join("tmp") }
+pub fn bin_dir() -> PathBuf { work_dir().join("bin") }
+pub fn tools_dir() -> PathBuf { work_dir().join("tools") }
+pub fn ssh_dir() -> PathBuf { program_data().join("ssh") }
+pub fn sshd_config() -> PathBuf { ssh_dir().join("sshd_config") }
+pub fn admin_keys() -> PathBuf { ssh_dir().join("administrators_authorized_keys") }
+pub fn tailscale_exe() -> PathBuf {
+    PathBuf::from(env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("Tailscale").join("tailscale.exe")
+}
+pub fn sshd_exe() -> PathBuf {
+    PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("OpenSSH").join("sshd.exe")
+}
+
+/// Masque tout secret avant écriture : clés Tailscale (tskey-…) et blocs de clé privée.
+pub fn mask(s: &str) -> String {
+    if s.contains("PRIVATE KEY") { return "[CLE PRIVEE MASQUEE]".into(); }
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find("tskey-") {
+        out.push_str(&rest[..i]);
+        out.push_str("tskey-***");
+        let after = &rest[i + 6..];
+        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn log(level: &str, msg: &str) {
+    let line = format!("{} [{}] {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), level, mask(msg));
+    println!("{line}");
+    if dry() { return; } // simulation : jamais d'écriture sur disque
+    if fs::create_dir_all(work_dir()).is_ok() {
+        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(log_file()) {
+            let _ = writeln!(f, "{line}");
+        }
+    }
+}
+pub fn info(m: &str) { log("INFO", m) }
+pub fn warn(m: &str) { log("WARN", m) }
+pub fn error(m: &str) { log("ERREUR", m) }
+
+/// Exécute (ou décrit en simulation) une étape.
+pub fn step<T: Default>(desc: &str, f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    if dry() { log("DRYRUN", &format!("[SIMULATION] {desc}")); return Ok(T::default()); }
+    info(desc);
+    f()
+}
+
+fn b64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::new();
+    for c in data.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        o.push(T[(n >> 18) as usize & 63] as char);
+        o.push(T[(n >> 12) as usize & 63] as char);
+        o.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        o.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    o
+}
+
+/// Lance un script PowerShell (encodé, donc sans souci de guillemets). Renvoie stdout.
+pub fn ps(script: &str) -> Result<String, String> {
+    let full = format!(
+        "[Console]::OutputEncoding=[Text.Encoding]::UTF8; $ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; {script}"
+    );
+    let utf16: Vec<u8> = full.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+    let out = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", &b64(&utf16)])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .map_err(|e| format!("PowerShell introuvable : {e}"))?;
+    let so = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if out.status.success() { Ok(so) } else {
+        Err(mask(&format!("{} {}", String::from_utf8_lossy(&out.stderr).trim(), so).trim().to_string()))
+    }
+}
+
+/// Lance un exécutable (sans fenêtre). Renvoie (code, sortie).
+pub fn run(exe: &PathBuf, args: &[&str]) -> Result<(i32, String), String> {
+    let out = Command::new(exe).args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("{} : {e}", exe.display()))?;
+    let txt = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    Ok((out.status.code().unwrap_or(-1), mask(txt.trim())))
+}
+
+/// Verrouille un dossier : SYSTEM + Administrateurs uniquement (SID, indépendant de la langue).
+pub fn lock_dir(p: &PathBuf) -> Result<(), String> {
+    let (c, o) = run(&PathBuf::from("icacls.exe"), &[&p.to_string_lossy(), "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"])?;
+    if c == 0 { Ok(()) } else { Err(format!("icacls : {o}")) }
+}
+pub fn lock_file(p: &PathBuf) -> Result<(), String> {
+    let (c, o) = run(&PathBuf::from("icacls.exe"), &[&p.to_string_lossy(), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"])?;
+    if c == 0 { Ok(()) } else { Err(format!("icacls : {o}")) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn masque_les_cles_tailscale() {
+        let m = mask("up --auth-key=tskey-auth-kABC123-XYZ789 fin");
+        assert!(!m.contains("XYZ789") && m.contains("tskey-***") && m.ends_with(" fin"));
+    }
+    #[test]
+    fn masque_les_cles_privees() {
+        assert_eq!(mask("-----BEGIN OPENSSH PRIVATE KEY-----\nAAA"), "[CLE PRIVEE MASQUEE]");
+    }
+    #[test]
+    fn base64_correct() {
+        assert_eq!(b64(b"Man"), "TWFu");
+        assert_eq!(b64(b"Ma"), "TWE=");
+        assert_eq!(b64(b"M"), "TQ==");
+    }
+}

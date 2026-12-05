@@ -4,17 +4,21 @@ Le client lance **un seul script/exe**, donne son accord, et un accès **SSH tem
 
 ```
 escale/
-├─ Escale.ps1        script client (PS 5.1, Windows 11)
-├─ tailscale-acl.hujson       politique ACL du tailnet
-├─ claude-side/               CLAUDE.md, Invoke-Fixit.ps1, diagnostics.md
-└─ tests/                     tests Pester, Test-FixitSession.ps1, CHECKLIST-TESTS.md
+├─ src-tauri/    appli Rust (Tauri 2) : Escale.exe, fenêtre fixe 380×300
+├─ ui/           interface (HTML/CSS/JS sans build)
+├─ tailscale-acl.hujson   politique ACL du tailnet
+├─ claude-side/  CLAUDE.md, Invoke-Fixit.ps1, diagnostics.md
+├─ tests/        Test-FixitSession.ps1, CHECKLIST-TESTS.md
+└─ legacy/       prototype PowerShell (référence ; plus maintenu)
 ```
+**Escale.exe** est une petite appli Rust/Tauri, comme Fixit et MailBridge : un seul fichier, droits administrateur demandés au lancement, et une toute petite fenêtre non redimensionnable : le nom *Escale*, le champ « Code de session », puis, une fois la session active, le **nom du poste à donner au technicien** et le compte à rebours.
+
 
 ## Choix d'architecture (vérifiés)
 - **OpenSSH classique + clé publique**, pas Tailscale SSH : la doc Tailscale indique que Tailscale SSH ne sert, en serveur, que des machines **Linux et macOS open source** (page [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh), vérifiée le 2026-12-05). Windows reste donc sur OpenSSH Server.
 - sshd n'écoute **que sur l'adresse Tailscale** (`ListenAddress`), la règle OpenSSH par défaut (ouverte à tous) est **désactivée** pendant la session, et notre règle n'autorise que `100.64.0.0/10` : trois barrières.
 - Le dossier `C:\ProgramData\Escale` est verrouillé (SYSTEM + Administrateurs) : la tâche de secours tourne en SYSTEM, un dossier modifiable par un utilisateur serait une faille d'élévation de privilèges.
-- `Get-SessionCredentials` isole l'origine des identifiants : `Manual` (A, fait), `Broker` (B, stub documenté dans le code).
+- `credentials::get_session_credentials` (src-tauri/src/credentials.rs) isole l'origine des identifiants : `Manual` (A, fait), `Broker` (B, stub documenté dans le code).
 
 ## (a) Prérequis Tailscale, pas à pas
 1. **Tags & ACL** : console → *Access controls* → coller [`tailscale-acl.hujson`](tailscale-acl.hujson) (il remplace la politique par défaut « tout autorisé ») → les `tests` intégrés doivent passer. Ajustez `tagOwners` si d'autres admins génèrent des clés.
@@ -31,7 +35,7 @@ escale/
    (ou passer `-PublicKeyFile arobase_support.pub`). Une clé **privée** est refusée par le script.
 
 ## (b) Mode d'emploi technicien
-1. Au téléphone : le client télécharge/lance l'exe (ou `Escale.ps1`), vous lui **donnez la clé Tailscale** (SMS/message sécurisé, elle expire en 15 min), il la colle et clique **Autoriser**.
+1. Au téléphone : le client télécharge/lance l'exe , vous lui **donnez la clé Tailscale** (SMS/message sécurisé, elle expire en 15 min), il la colle et clique **Autoriser**.
 2. Il vous lit le **nom du poste** affiché (`support-<pc>-xxxx…ts.net`).
 3. `~/.ssh/config` du poste technicien :
    ```
@@ -45,8 +49,8 @@ escale/
    ```
    puis `ssh support-<pc>-xxxx`. Claude Code utilise simplement `ssh support-… "<commande>"` (Bash/PowerShell) ; copiez `claude-side/CLAUDE.md` comme `CLAUDE.md` du dossier de travail de l'intervention.
 4. Lancez `Invoke-Fixit.ps1` / `diagnostics.md` (voir `claude-side/`). Fin : le client clique **Terminer**, ou expiration (2 h par défaut). Vérifiez dans la console Tailscale que le nœud a disparu (éphémère ; sinon supprimez-le).
-5. Options du script : `-DryRun` · `-Cleanup` · `-AuthKey` · `-PublicKeyFile` · `-MaxMinutes` · `-NoGui` · `-AllowUser` · `-ConfigFile`.
-   Le compte SSH autorisé est **celui qui lance le script**. Compte Entra ID/domaine : format `AzureAD\nom` à valider (voir checklist) ou `-AllowUser`.
+5. Options : voir « Compiler Escale.exe ». Le compte SSH autorisé est **celui qui lance l'exe** (`--allow-user` pour en imposer un).
+   Compte Entra ID/domaine : format `AzureAD\nom` à valider (voir checklist) ou `-AllowUser`.
 
 **Fixit en SSH** : Fixit est une application graphique, la session SSH n'a pas de bureau. `Invoke-Fixit` essaie `Start-Process -Wait -PassThru` (méthode *Direct*) puis, en repli, une **tâche planifiée à la demande en SYSTEM** (méthode *Task*). ⚠️ **Le comportement réel de `--silencieux` sans bureau n'a PAS encore été testé** (aucune VM disponible dans cette session) : lancer `tests/Test-FixitSession.ps1` dans une session SSH sur la VM et consigner le résultat dans la checklist. Fixit étant non signé, il est téléchargé par la session SSH (pas de marque Internet → pas de SmartScreen), hachage SHA-256 vérifié (GitHub publie le `digest` de la release).
 **Suggestion pour Fixit** : ajouter `--diagnostic --json` (sortie lisible par machine, sur stdout). En attendant on lit `C:\fixit-log.txt`.
@@ -56,20 +60,24 @@ escale/
 2. Collez le **code** donné par le technicien, puis cliquez **Autoriser**.
 3. Quand c'est fini (ou à tout moment), cliquez **Terminer maintenant** : votre poste est remis comme avant.
 
-## Signature de code et conversion en .exe
-**Build en un fichier** : `.\build.ps1 -PublicKeyFile $HOME\.ssh\escale.pub` produit `dist\Escale.exe` (clé publique intégrée, admin demandé, SHA-256 écrit à côté). Le client n'a rien d'autre à installer : l'exe installe/désinstalle Tailscale et OpenSSH lui-même (connexion Internet requise).
-
-Conversion manuelle équivalente :
-Un `.ps1` non signé qui installe des services déclenche des alertes ; le **faux positif antivirus est probable** sur un exe ps2exe non signé.
+## Compiler Escale.exe
+Prérequis (poste de build) : Rust stable (MSVC). Aucun npm.
 ```powershell
-Install-Module ps2exe -Scope CurrentUser
-Invoke-PS2EXE .\Escale.ps1 .\Escale.exe -noConsole -requireAdmin -title 'Escale' -company 'Arobase' -version 1.0.0
-# Signature (certificat Authenticode OV/EV ou Azure Trusted Signing) :
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a .\Escale.exe
+# 1. Mettre votre clé PUBLIQUE SSH dans escale.pub à la racine (ignoré par git), ou pointer vers elle :
+$env:ESCALE_PUBKEY_FILE = "$HOME"+"\.ssh\escale.pub"
+# 2. Compiler
+cd src-tauri; cargo build --release        # -> src-tauri\target\release\escale.exe (≈ 3,5 Mo)
 ```
-- `-requireAdmin` remplace l'élévation par manifeste ; le script sait aussi se relancer en élévation.
-- Un `.ps1` peut aussi être signé : `Set-AuthenticodeSignature .\Escale.ps1 -Certificate (Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert)`.
-- Soumettre l'exe signé à Microsoft Defender (portail de soumission) pour réduire les faux positifs ; héberger sur un domaine Arobase en HTTPS ; publier le SHA-256.
+La clé publique est **intégrée dans l'exe** (une clé privée est refusée à la compilation) : le client n'a rien d'autre que ce fichier ; Escale installe/désinstalle lui-même Tailscale et OpenSSH (connexion Internet requise). `cargo test` lance les tests unitaires (aucun ne modifie le système).
+
+Options en ligne de commande : `--dry-run` (affiche tout, ne modifie rien ; avec `--auth-key`) · `--cleanup` (nettoyage forcé, utilisé aussi par la tâche de secours) · `--max-minutes N` · `--pubkey-file F` · `--allow-user U`.
+
+### Signature de code
+Un exe non signé qui installe des services déclenche SmartScreen/antivirus : **faux positifs probables**. Signer (certificat Authenticode OV/EV ou Azure Trusted Signing) :
+```powershell
+signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a src-tauri\target\release\escale.exe
+```
+Puis soumettre l'exe signé à Microsoft Defender (portail de soumission), l'héberger en HTTPS sur un domaine Arobase et publier son SHA-256.
 
 ## Sécurité — ce qui est garanti / ce qui ne l'est pas
 - Consentement explicite, durée limitée (défaut 2 h), journal sans secret, clé Tailscale passée par fichier temporaire (Tailscale ≥ 1.80, sinon en argument + avertissement), retour arrière si échec, nettoyage par tâche SYSTEM même après plantage/redémarrage.
