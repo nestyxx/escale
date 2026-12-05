@@ -8,6 +8,7 @@
   <a href="https://github.com/nestyxx/escale/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/nestyxx/escale?label=version&color=E8543F"></a>
   <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-E8543F">
   <img alt="Exécutable signé" src="https://img.shields.io/badge/ex%C3%A9cutable-sign%C3%A9-E8543F">
+  <a href="https://ko-fi.com/nestyx"><img alt="Offrir un café sur Ko-fi" src="https://img.shields.io/badge/Ko--fi-offrir%20un%20caf%C3%A9-ff5e5b?logo=kofi&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -150,6 +151,10 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.0.0** : release publique signée (broker n8n, skill `support-arobase`, fenêtre avec voyant d'état).
 - **1.1.0** : panneau des commandes du technicien en direct, historique `C:\escale-log.txt`, nouvelle icône.
 - Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
+
+## Soutenir mes projets
+
+Escale est **gratuit** : pas de publicité, pas de compte à créer côté client. C'est l'un des petits outils que je développe sur mon temps libre. Si l'application vous est utile et que vous avez envie de m'encourager, vous pouvez [m'offrir un café sur Ko-fi](https://ko-fi.com/nestyx) : c'est libre, sans contrepartie. Un ticket, une idée ou une étoile sur le dépôt aident tout autant. Merci !
 
 ## Organisation du dépôt
 ```
