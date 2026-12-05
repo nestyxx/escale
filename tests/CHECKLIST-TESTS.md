@@ -30,7 +30,7 @@ Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorize
 
 ## 4. Fixit
 - [ ] `Install-Fixit` : hachage SHA-256 vérifié (altérer le fichier → refus).
-- [ ] Lancer `tests/Test-FixitSession.ps1` **dans la session SSH** : noter pour chaque méthode (Direct/Task) et mode (`--lister`, `--diagnostic`, `--problemes`) le code de retour, la sortie, le journal. **Reporter le résultat ici : ________** (c'est la réponse à « `--silencieux` fonctionne-t-il sans bureau ? »).
+- [x] `--silencieux --json` fonctionne sans bureau (session SSH) : testé en réel le 2026-12-05, méthode Direct, code 0, 14 rubriques en moins de 30 s.
 - [ ] `Invoke-Fixit -Mode Diagnostic` : code 0, fin de `C:\fixit-log.txt` renvoyée.
 - [ ] Action en `-Simulation` : code 0, rien modifié. `--forcer` refusé par la fonction.
 

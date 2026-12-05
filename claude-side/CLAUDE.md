@@ -15,7 +15,7 @@ Le poste est joint par SSH (Tailscale) : `ssh support-<pc>-<xxxx>` (voir `~/.ssh
 ## Démarrage
 ```powershell
 # Depuis le poste technicien
-scp -O claude-side/Invoke-Fixit.ps1 support-xxxx:C:/ProgramData/Escale/Invoke-Fixit.ps1
+scp -O claude-side/skill/support-arobase/Invoke-Fixit.ps1 support-xxxx:C:/ProgramData/Escale/Invoke-Fixit.ps1
 ssh support-xxxx "powershell -NoProfile -ExecutionPolicy Bypass -Command \". C:/ProgramData/Escale/Invoke-Fixit.ps1; Install-Fixit\""
 ```
 Si `scp` échoue (shell par défaut), utilise `ssh host "powershell -Command ..."` avec le contenu en base64.

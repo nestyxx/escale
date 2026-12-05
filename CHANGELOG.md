@@ -2,6 +2,11 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [Non publié] — rangement du dépôt (sans nouvelle version de l'exécutable)
+- Suppression du prototype PowerShell `legacy/` et de `tests/Test-FixitSession.ps1` (question tranchée : Fixit fonctionne en session SSH) ; ils restent dans l'historique git.
+- Une seule copie de `Invoke-Fixit.ps1`, celle du skill `support-arobase`.
+- Dépôt entièrement en français (`scripts/signer.ps1`, README) ; description et sujets GitHub renseignés.
+
 ## [1.1.0] — 2026-12-05
 
 ### Ajouté

@@ -12,7 +12,7 @@
     - Invoke-Fixit : lance Fixit.exe avec Start-Process -Wait -PassThru, renvoie un objet
       { ExitCode, ExitMeaning, Mode, Seconds, Json (objet analysé), LogTail, Stdout, Stderr, Method }.
 
-    LIMITE CONNUE (à valider sur VM, voir tests/Test-FixitSession.ps1) : en session SSH le processus tourne en « session 0 »
+    LIMITE CONNUE (validée en réel : la méthode Direct fonctionne) : en session SSH le processus tourne en « session 0 »
     sans bureau. Fixit est graphique : --silencieux/--diagnostic peuvent marcher (pas de fenêtre) ou échouer.
     Méthode 'Direct' d'abord ; si échec/timeout -> méthode 'Task' (tâche planifiée à la demande, exécutée en SYSTEM puis
     éventuellement dans la session de l'utilisateur connecté avec -AsUser).

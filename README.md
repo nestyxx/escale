@@ -2,8 +2,7 @@
 
 <h1 align="center">Escale</h1>
 
-<p align="center"><strong>Support à distance éphémère pour Windows 11 : le client tape un code à 6 chiffres, un technicien se connecte en SSH par Tailscale, voit tout ce qu'il fait, et tout est supprimé à la fin.</strong><br>
-<em>Short-lived remote support for Windows 11: the customer types a 6-digit code, a technician connects over SSH through Tailscale with every command shown live on the customer's screen, and everything is removed at the end. French interface.</em></p>
+<p align="center"><strong>Support à distance éphémère pour Windows 11 : le client tape un code à 6 chiffres, un technicien se connecte en SSH par Tailscale, voit tout ce qu'il fait, et tout est supprimé à la fin.</strong></p>
 
 <p align="center">
   <a href="https://github.com/nestyxx/escale/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/nestyxx/escale?label=version&color=E8543F"></a>
@@ -110,7 +109,7 @@ Host escale-*
     UserKnownHostsFile ~/.ssh/known_hosts_escale
     ServerAliveInterval 30
 ```
-Avec le broker, le poste s'appelle `escale-<code>` (ex. `ssh escale-482913`) et le skill s'en charge. Le compte autorisé est celui qui lance Escale (`--allow-user` pour en imposer un). Le dossier [`claude-side/`](claude-side/) contient le `CLAUDE.md` des sessions de diagnostic, la bibliothèque de commandes en lecture seule et `Invoke-Fixit.ps1` (télécharge Fixit avec vérification SHA-256 et le lance en `--json --origine=support`).
+Avec le broker, le poste s'appelle `escale-<code>` (ex. `ssh escale-482913`) et le skill s'en charge. Le compte autorisé est celui qui lance Escale (`--allow-user` pour en imposer un). Le dossier [`claude-side/`](claude-side/) contient le `CLAUDE.md` des sessions de diagnostic, la bibliothèque de commandes en lecture seule et le skill `support-arobase`, qui embarque `Invoke-Fixit.ps1` (télécharge Fixit avec vérification SHA-256 et le lance en `--json --origine=support`).
 
 ### Mode direct (sans broker)
 Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique SSH est celle intégrée à l'exe.
@@ -156,8 +155,8 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 ```
 src-tauri/   application Rust (Tauri 2)        ui/       interface HTML/CSS/JS sans build
 branding/    icône (icone.svg, make_icon.py)    docs/captures/  captures du README
-docs/        broker.md …                        claude-side/  CLAUDE.md, diagnostics.md, Invoke-Fixit.ps1
-tests/       CHECKLIST-TESTS.md (test réel)     legacy/   prototype PowerShell 0.1.0 (référence)
+docs/        broker.md …                        claude-side/  CLAUDE.md, diagnostics.md, skill/support-arobase/
+tests/       CHECKLIST-TESTS.md (test réel)     scripts/  signer.ps1 (signature)
 tailscale-acl.example.hujson   modèle de politique ACL
 ```
 La documentation est maintenue à chaque version (README, CHANGELOG, wiki).
