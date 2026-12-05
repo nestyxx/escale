@@ -10,7 +10,7 @@
     - Install-Fixit : télécharge la dernière release officielle (nestyxx/fixit) DEPUIS LE POSTE, via la session SSH,
       vérifie le SHA-256 publié par GitHub, range Fixit.exe dans C:\ProgramData\Escale\tools (supprimé en fin de session).
     - Invoke-Fixit : lance Fixit.exe avec Start-Process -Wait -PassThru, renvoie un objet
-      { ExitCode, ExitMeaning, Mode, Seconds, LogTail, Stdout, Stderr, ReportPath, Method }.
+      { ExitCode, ExitMeaning, Mode, Seconds, Json (objet analysé), LogTail, Stdout, Stderr, Method }.
 
     LIMITE CONNUE (à valider sur VM, voir tests/Test-FixitSession.ps1) : en session SSH le processus tourne en « session 0 »
     sans bureau. Fixit est graphique : --silencieux/--diagnostic peuvent marcher (pas de fenêtre) ou échouer.
@@ -46,6 +46,11 @@ function Install-Fixit {
         Write-Warning "Aucun hachage publié par GitHub pour cette release : non vérifié ($actual). Comparez-le manuellement."
     }
     Move-Item $tmp $Script:FixitExe -Force
+    # Catalogue d'actions lisible par machine (même version) : contrat décrit dans docs/telecommande.md de Fixit
+    $cat = $rel.assets | Where-Object name -eq 'catalogue.json' | Select-Object -First 1
+    if ($cat) { Invoke-WebRequest -Uri $cat.browser_download_url -OutFile (Join-Path $Script:FixitDir 'catalogue.json') -UseBasicParsing }
+    $sig = Get-AuthenticodeSignature $Script:FixitExe
+    Write-Output "Signature Authenticode : $($sig.Status) ($($sig.SignerCertificate.Subject))"
     # Pas de marque « Zone.Identifier » avec Invoke-WebRequest -> pas de SmartScreen. Fixit n'est pas signé.
     Get-Item $Script:FixitExe
 }
@@ -69,7 +74,8 @@ function Invoke-Fixit {
         [string[]]$ExtraArgs = @(),        # ex. '--param=interface=Ethernet'. JAMAIS --forcer sans accord explicite d'Alexandre
         [int]$TimeoutSec = 600,
         [ValidateSet('Direct', 'Task', 'Auto')][string]$Method = 'Auto',
-        [int]$TailLines = 60
+        [int]$TailLines = 60,
+        [switch]$NoJson                    # Fixit < 2.3.0 (pas de --json) : lire LogTail
     )
     if ($ExtraArgs -contains '--forcer') { throw "--forcer interdit sans décision explicite d'Alexandre (poste géré)." }
     if (-not (Test-Path $Script:FixitExe)) { throw "Fixit.exe absent : lancez Install-Fixit d'abord." }
@@ -82,6 +88,8 @@ function Invoke-Fixit {
     }
     if ($Simulation) { $a.Add('--simulation') }
     $a.Add('--silencieux')   # pas de fenêtre ni de question
+    if (-not $NoJson) { $a.Add('--json') }          # sortie JSON (Fixit >= 2.3.0) : un document par appel
+    $a.Add('--origine=support')                      # le journal distingue ce qui est lancé à distance
     foreach ($x in $ExtraArgs) { $a.Add($x) }
 
     $logStart = if (Test-Path $Script:FixitLog) { (Get-Item $Script:FixitLog).Length } else { 0 }
@@ -123,7 +131,7 @@ function Invoke-Fixit {
         LogTail = (Get-FixitLogTail -Lines $TailLines -FromByte $logStart)
         Stdout = $(if (Test-Path $out) { (Get-Content $out -Raw -Encoding UTF8) } else { '' })
         Stderr = $(if (Test-Path $err) { (Get-Content $err -Raw -Encoding UTF8) } else { '' })
-        ReportPath = $null
+        Json = $(if (-not $NoJson -and (Test-Path $out)) { try { Get-Content $out -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } } else { $null })
     }
 }
 

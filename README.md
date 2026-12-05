@@ -52,7 +52,7 @@ escale/
 5. Options : voir « Compiler Escale.exe ». Le compte SSH autorisé est **celui qui lance l'exe** (`--allow-user` pour en imposer un).
    Compte Entra ID/domaine : format `AzureAD\nom` à valider (voir checklist) ou `-AllowUser`.
 
-**Fixit en SSH** : Fixit est une application graphique, la session SSH n'a pas de bureau. `Invoke-Fixit` essaie `Start-Process -Wait -PassThru` (méthode *Direct*) puis, en repli, une **tâche planifiée à la demande en SYSTEM** (méthode *Task*). ⚠️ **Le comportement réel de `--silencieux` sans bureau n'a PAS encore été testé** (aucune VM disponible dans cette session) : lancer `tests/Test-FixitSession.ps1` dans une session SSH sur la VM et consigner le résultat dans la checklist. Fixit étant non signé, il est téléchargé par la session SSH (pas de marque Internet → pas de SmartScreen), hachage SHA-256 vérifié (GitHub publie le `digest` de la release).
+**Fixit en SSH** : Fixit est une application graphique, la session SSH n'a pas de bureau. `Invoke-Fixit` essaie `Start-Process -Wait -PassThru` (méthode *Direct*) puis, en repli, une **tâche planifiée à la demande en SYSTEM** (méthode *Task*). ⚠️ **Le comportement réel de `--silencieux` sans bureau n'a PAS encore été testé** (aucune VM disponible dans cette session) : lancer `tests/Test-FixitSession.ps1` dans une session SSH sur la VM et consigner le résultat dans la checklist. Fixit (signé depuis la 2.2.0) est téléchargé par la session SSH, avec son `catalogue.json`, hachage SHA-256 vérifié (GitHub publie le `digest` de la release).
 **Suggestion pour Fixit** : ajouter `--diagnostic --json` (sortie lisible par machine, sur stdout). En attendant on lit `C:\fixit-log.txt`.
 
 ## (c) Mode d'emploi client (3 lignes)
