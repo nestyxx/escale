@@ -2,7 +2,7 @@
 //!  - Broker (par défaut) : le client tape un code à 6 chiffres ; Escale l'échange auprès du broker (voir docs/broker.md).
 //!  - Direct : le client colle une clé d'auth Tailscale (tskey-…) ; la clé publique SSH vient de l'exe (ou --pubkey-file).
 //!    Mode utile sans broker (auto-hébergement minimal, tests).
-use crate::{session::Config, sshcfg, util::ps};
+use crate::{session::Config, sshcfg, util::{ps, warn, error}};
 use serde_json::Value;
 
 #[derive(Debug, PartialEq)]
@@ -55,16 +55,36 @@ fn redeem(base: &Config, broker_url: &str, code: &str) -> Result<Credentials, St
     let url = format!("{}/redeem", broker_url.trim_end_matches('/'));
     // code = 6 chiffres ; host = [A-Za-z0-9-] ; user = compte Windows (caractères filtrés) : aucun guillemet possible dans le corps.
     let body = serde_json::json!({ "code": code, "host": pc_name(), "user": account_name() }).to_string();
-    let out = ps(&format!(
-        "try {{ $r = Invoke-RestMethod -Uri '{url}' -Method Post -ContentType 'application/json' -Body '{body}' -TimeoutSec 20; $r | ConvertTo-Json -Compress }} \
-         catch {{ $c = 0; if($_.Exception.Response){{ $c = [int]$_.Exception.Response.StatusCode }}; throw \"HTTP $c\" }}"
-    )).map_err(|e| {
-        if e.contains("HTTP 404") { "Code inconnu ou expiré. Redemandez un code au technicien.".to_string() }
-        else if e.contains("HTTP 409") { "Ce code a déjà été utilisé. Redemandez un code au technicien.".to_string() }
-        else if e.contains("HTTP 429") { "Trop d'essais. Patientez quelques minutes.".to_string() }
-        else if e.contains("HTTP 0") || e.contains("Unable") || e.contains("connect") { "Impossible de joindre le serveur Arobase. Vérifiez la connexion Internet.".to_string() }
-        else { format!("Le serveur a refusé le code ({e}).") }
-    })?;
+    let script = format!(
+        "try {{ $r = Invoke-RestMethod -Uri '{url}' -Method Post -ContentType 'application/json' -Body '{body}' -TimeoutSec 25; $r | ConvertTo-Json -Compress }}          catch {{ $c = 0; if($_.Exception.Response){{ $c = [int]$_.Exception.Response.StatusCode }}; throw (\"HTTP $c : \" + $_.Exception.Message) }}"
+    );
+    // Échec réseau (HTTP 0) : jusqu'à 3 essais. Le broker accepte un nouvel essai du même poste pendant 3 minutes.
+    let mut last = String::new();
+    let mut out = None;
+    for essai in 1..=3 {
+        match ps(&script) {
+            Ok(o) => { out = Some(o); break; }
+            Err(e) => {
+                let http0 = e.contains("HTTP 0");
+                warn(&format!("Échange du code, essai {essai}/3 : {}", e.chars().take(300).collect::<String>()));
+                last = e;
+                if !http0 { break; }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        }
+    }
+    let out = match out {
+        Some(o) => o,
+        None => {
+            let e = last;
+            error(&format!("Échange du code impossible : {}", e.chars().take(300).collect::<String>()));
+            return Err(if e.contains("HTTP 404") { "Code inconnu ou expiré. Redemandez un code au technicien.".to_string() }
+            else if e.contains("HTTP 409") { "Ce code a déjà été utilisé. Redemandez un code au technicien.".to_string() }
+            else if e.contains("HTTP 429") { "Trop d'essais. Patientez quelques minutes.".to_string() }
+            else if e.contains("HTTP 0") { "Impossible de joindre le serveur Arobase. Vérifiez la connexion Internet.".to_string() }
+            else { format!("Le serveur a refusé le code ({}).", e.chars().take(120).collect::<String>()) });
+        }
+    };
     parse_redeem(base, &out)
 }
 
