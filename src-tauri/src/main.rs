@@ -74,10 +74,10 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
-    let cli = has("--cleanup") || has("--dry-run") || has("--help");
+    let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
-        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--headless --auth-key-file F] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
         return;
     }
     util::set_dry(has("--dry-run"));
@@ -110,6 +110,23 @@ fn main() {
         return;
     }
 
+    if has("--headless") {
+        // Mode sans fenêtre (tests, automatisation) : démarre la session, attend l'expiration ou la fin, nettoie.
+        let code = match arg_value(&args, "--auth-key-file") {
+            Some(f) => { let k = std::fs::read_to_string(&f).unwrap_or_default(); let _ = std::fs::remove_file(&f); k } // fichier lu puis supprimé
+            None => arg_value(&args, "--auth-key").unwrap_or_default(),
+        };
+        let c = match credentials::get_session_credentials(&cfg, &broker, &code) { Ok(c) => c, Err(e) => { util::error(&e); return; } };
+        match session::start(&c.cfg, &c.auth_key, &|m| util::info(m)) {
+            Ok(st) => {
+                util::info(&format!("HEADLESS : session active sur {} ({}).", st.ts_dns, st.ts_ip));
+                while session::now_ms() < st.expires_ms && util::state_file().exists() { std::thread::sleep(std::time::Duration::from_secs(2)); }
+                if util::state_file().exists() { session::cleanup(); }
+            }
+            Err(e) => util::error(&format!("HEADLESS : échec : {e}")),
+        }
+        return;
+    }
     let shared: Sh = Arc::new(Shared { cfg, broker, active: Mutex::new(None) });
     tauri::Builder::default()
         .manage(shared)

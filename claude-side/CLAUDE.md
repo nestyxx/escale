@@ -20,6 +20,8 @@ ssh support-xxxx "powershell -NoProfile -ExecutionPolicy Bypass -Command \". C:/
 ```
 Si `scp` échoue (shell par défaut), utilise `ssh host "powershell -Command ..."` avec le contenu en base64.
 
+**PowerShell chez le client** : la politique d'exécution est souvent « Restricted ». Lance toujours `powershell -NoProfile -ExecutionPolicy Bypass …` (ou `-EncodedCommand` en base64 pour les scripts longs). Le shell SSH n'a pas de bureau (session 0) : Fixit fonctionne quand même en `--silencieux --json`.
+
 ## Lancer Fixit
 ```powershell
 . C:\ProgramData\Escale\Invoke-Fixit.ps1

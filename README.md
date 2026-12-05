@@ -2,7 +2,7 @@
 
 **Support à distance éphémère pour Windows 11.** Le client lance un seul exécutable, tape un code à 6 chiffres, et un technicien peut se connecter en **SSH** pendant une durée limitée, via **Tailscale**, **sans ouvrir aucun port** chez le client. À la fin (bouton, expiration, fermeture, plantage, redémarrage), **tout est désinstallé et nettoyé**.
 
-> **État : version 0.3.0, pré-version.** Le client est écrit et testé unitairement (`cargo test`, simulation `--dry-run`). Le **test réel de bout en bout n'est pas encore fait** et aucun exécutable n'est publié : la 1.0.0 viendra après validation. Voir le [journal des versions](CHANGELOG.md).
+> **État : version 0.3.0, pré-version.** Le client est écrit et testé unitairement (`cargo test`, simulation `--dry-run`). **Un premier test réel de bout en bout est concluant** sur un poste Windows 11 26H2 (OpenSSH préinstallé, Tailscale absent) : installation, connexion SSH par Tailscale, Fixit 2.3.0 en JSON, nettoyage complet par la tâche de secours (voir le [journal des versions](CHANGELOG.md)). Restent à tester : poste vierge sans OpenSSH, comptes Entra ID, le broker (code à 6 chiffres) et le skill. Aucun exécutable n'est publié : la 1.0.0 viendra après validation.
 
 Pensé pour travailler avec [Fixit](https://github.com/nestyxx/fixit) (diagnostic et réparation Windows 11) piloté par Claude Code, mais Escale ne dépend pas de Fixit : il ouvre un SSH, c'est tout.
 
@@ -92,6 +92,7 @@ Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique S
 | `--broker-url U` | adresse du broker (sinon valeur de compilation) |
 | `--pubkey-file F` | clé publique SSH (sinon valeur de compilation) |
 | `--allow-user U` | compte autorisé en SSH |
+| `--headless` | mode sans fenêtre (tests, automatisation) : démarre la session, attend l'expiration ou `--cleanup`, nettoie. Avec `--auth-key-file F` (fichier lu puis supprimé) ou `--auth-key` |
 
 ## Sécurité
 Consentement explicite (rien ne démarre sans clic), durée limitée, clé publique SSH uniquement, trois barrières réseau (écoute sur l'IP Tailscale, règle de pare-feu 100.64.0.0/10, ACL du tailnet), clé Tailscale à usage unique et éphémère passée par fichier temporaire (Tailscale ≥ 1.80), retour arrière si une étape échoue, nettoyage par tâche SYSTEM même après plantage ou redémarrage, dossier de travail verrouillé. Détails et limites : [SECURITY.md](SECURITY.md).
@@ -106,7 +107,9 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 | Il reste quelque chose après la session | `Escale.exe --cleanup` (idempotent) puis lire `session.log` |
 
 ## Limites connues (pré-version)
-- Pas encore testé en réel ; hypothèses à valider : option `TS_NOLAUNCH` du MSI, `--auth-key=file:`, format `AllowUsers` des comptes Entra ID/domaine, comportement de Fixit sans bureau (session SSH), suppression du nœud Tailscale au `logout`.
+- Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par `Add-WindowsCapability`, lente ou bloquée derrière WSUS), format `AllowUsers` des comptes Entra ID/domaine, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
+- Sur les postes clients, la politique d'exécution PowerShell est souvent « Restricted » : lancez toujours les scripts avec `powershell -ExecutionPolicy Bypass`.
+- Fixit, lancé en session SSH (session 0, sans bureau), fonctionne avec `--silencieux --json` (testé sur la 2.3.0).
 - Si Escale est lancé depuis sa copie de secours, un dossier peut subsister (sans danger, verrouillé).
 - Windows 11 uniquement.
 

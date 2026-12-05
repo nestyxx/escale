@@ -14,6 +14,16 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publi
 - `--broker-url` et `ESCALE_BROKER_URL` (compilation). La clé publique SSH n'a plus besoin d'être intégrée à l'exe quand le broker la fournit.
 - Mode direct conservé : une clé Tailscale `tskey-auth-…` collée à la place du code.
 - `claude-side` : utilise le contrat JSON de Fixit 2.3.0 (`--json`, `--origine`, `catalogue.json`).
+### Ajouté (suite)
+- `--headless` (+ `--auth-key-file`) : mode sans fenêtre pour les tests et l'automatisation.
+### Corrigé
+- sshd déjà en cours d'exécution est maintenant **redémarré** pour prendre la configuration (sinon l'écoute sur l'IP Tailscale et le durcissement n'étaient pas appliqués).
+- La tâche de secours supprime elle-même le dossier `bin` (un exe ne peut pas supprimer son propre fichier) : plus de reliquat après nettoyage.
+- `claude-side/Invoke-Fixit.ps1` : le code de retour de Fixit n'était pas récupéré (`Start-Process -PassThru` sans handle).
+### Test réel n°1 (2026-12-05) — poste Windows 11 26H2, OpenSSH préinstallé, Tailscale absent
+- Session démarrée en quelques secondes ; Tailscale installé (signature vérifiée) ; nœud éphémère taggé visible ; connexion SSH par Tailscale avec la clé de session ; accès par le LAN refusé pendant la session ; sshd n'écoute que sur l'IP Tailscale ; règle OpenSSH d'origine désactivée puis réactivée.
+- Fixit 2.3.0 (signé, SHA-256 vérifié) : `--lister`, `--diagnostic`, `--problemes`, simulation en `--json` : code 0, JSON valide, `--origine=support` journalisé, en session SSH sans bureau (méthode directe ; la méthode « tâche planifiée » marche aussi mais ne renvoie pas la sortie).
+- Fin de session par la **tâche de secours** : sshd, config, clé, pare-feu, Tailscale (désinstallé car installé par Escale) rétablis ; il ne restait que `session.log` (conservé par conception) et le dossier `bin`, corrigé ci-dessus.
 ### Modifié
 - ACL : le dépôt public ne contient plus qu'un modèle (`tailscale-acl.example.hujson`, adresses fictives) ; votre `tailscale-acl.hujson` reste local (ignoré par git).
 - ACL Tailscale : les techniciens sont identifiés par leur compte (`group:techs`) au lieu du tag `tag:arobase-tech` : meilleur audit, aucun tag à poser sur les postes techniciens.

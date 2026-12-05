@@ -103,7 +103,8 @@ function Invoke-Fixit {
         try {
             $p = Start-Process -FilePath $Script:FixitExe -ArgumentList ($a -join ' ') -PassThru -WindowStyle Hidden `
                 -RedirectStandardOutput $out -RedirectStandardError $err
-            if ($p.WaitForExit($TimeoutSec * 1000)) { $code = $p.ExitCode }
+            $null = $p.Handle   # garde le handle : sans cela ExitCode reste vide avec -PassThru sans -Wait
+            if ($p.WaitForExit($TimeoutSec * 1000)) { $p.WaitForExit(); $code = $p.ExitCode }
             else { $p | Stop-Process -Force; Write-Warning "Délai dépassé ($TimeoutSec s) en méthode Direct." }
         } catch { Write-Warning "Méthode Direct impossible : $($_.Exception.Message)" }
     }

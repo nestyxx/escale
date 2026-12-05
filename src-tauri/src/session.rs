@@ -124,13 +124,16 @@ fn run_steps(st: &mut State, pubkey: &str, key: &str, user: &str, host: &str, ma
         fs::create_dir_all(bin_dir()).map_err(|e| e.to_string())?;
         let copy = bin_dir().join("Escale.exe");
         fs::copy(std::env::current_exe().map_err(|e| e.to_string())?, &copy).map_err(|e| e.to_string())?;
+        // La tâche lance PowerShell : il attend la fin d'Escale (--cleanup) puis supprime lui-même le dossier bin
+        // (un exe ne peut pas supprimer le fichier qu'il exécute).
+        let cmd = format!(
+            "Start-Process -FilePath '{exe}' -ArgumentList '--cleanup' -Wait; Start-Sleep 2; Remove-Item -LiteralPath '{bin}' -Recurse -Force -ErrorAction SilentlyContinue",
+            exe = copy.display(), bin = bin_dir().display()
+        );
+        let arg = format!("-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -Command \"{cmd}\"");
         ps(&format!(
-            "$a=New-ScheduledTaskAction -Execute '{exe}' -Argument '--cleanup'; \
-             $t=@((New-ScheduledTaskTrigger -Once -At ([datetime]'{at}')),(New-ScheduledTaskTrigger -AtStartup)); \
-             $p=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest; \
-             $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15); \
-             Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null",
-            exe = copy.display()
+            "$a=New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '{arg}';              $t=@((New-ScheduledTaskTrigger -Once -At ([datetime]'{at}')),(New-ScheduledTaskTrigger -AtStartup));              $p=New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest;              $s=New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 15);              Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null",
+            arg = arg.replace('\'', "''")
         )).map(|_| ())
     })?;
 
@@ -250,7 +253,7 @@ Start-Service Tailscale -EA SilentlyContinue
         fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, Some(&ip))).map_err(|e| e.to_string())?;
         let (c, o) = run(&sshd_exe(), &["-t"])?;
         if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
-        ps("Set-Service sshd -StartupType Manual; Start-Service sshd; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
+        ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
     })
 }
 
