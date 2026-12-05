@@ -73,3 +73,26 @@ function Remove-EscaleSession {
   param($Session)
   Remove-Item "$($Session.Key)", "$($Session.Key).pub" -Force -ErrorAction SilentlyContinue
 }
+
+function Send-EscaleFile {
+  # Envoie un fichier sur le poste client par scp (l'enveloppe Escale le journalise comme « transfert »).
+  param($Session, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RemotePath)
+  $known = Join-Path $script:ConfDir "known_hosts"
+  & scp.exe -O -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes "-oUserKnownHostsFile=$known" $Path "$($Session.User)@$($Session.Host):$RemotePath" 2>&1 |
+    Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }
+  if ($LASTEXITCODE -ne 0) { throw "scp a échoué (code $LASTEXITCODE)." }
+}
+
+function Invoke-EscaleFixit {
+  # Installe Fixit sur le poste client (release officielle GitHub, SHA-256 vérifié, supprimé en fin de session) puis le lance.
+  # Modes : Lister | Diagnostic | Problemes | Action (avec -ActionId ; TOUJOURS -Simulation d'abord, action réelle seulement avec accord).
+  param($Session, [ValidateSet('Lister','Diagnostic','Problemes','Action')][string]$Mode = 'Diagnostic',
+        [string]$ActionId, [switch]$Simulation)
+  $remote = 'C:/ProgramData/Escale/tools/Invoke-Fixit.ps1'
+  $null = Invoke-EscaleRemote $Session -Script 'New-Item -ItemType Directory -Force C:\ProgramData\Escale\tools | Out-Null'
+  Send-EscaleFile $Session (Join-Path $PSScriptRoot 'Invoke-Fixit.ps1') $remote
+  $args2 = "-Mode $Mode"
+  if ($ActionId) { $args2 += " -ActionId '$($ActionId -replace "[^A-Za-z0-9._-]",'')'" }
+  if ($Simulation) { $args2 += ' -Simulation' }
+  Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; `$r = Invoke-Fixit $args2; `$r | ConvertTo-Json -Depth 5"
+}
