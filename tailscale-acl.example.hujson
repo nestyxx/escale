@@ -1,10 +1,11 @@
-// Politique ACL du tailnet Escale.
+// MODÈLE de politique ACL du tailnet Escale. Copiez ce fichier en tailscale-acl.hujson (ignoré par git),
+// remplacez les adresses par celles de vos techniciens, puis collez-le dans la console Tailscale.
 // À coller dans https://login.tailscale.com/admin/acls/file  (remplace la politique par défaut « tout autorisé »).
 // Principe : tout est interdit sauf ce qui est écrit ci-dessous.
 {
 	// Techniciens autorisés (identités du fournisseur d'identité du tailnet). Ajoutez une adresse par technicien.
 	"groups": {
-		"group:techs": ["a.nest@arobase.alsace"],
+		"group:techs": ["prenom.nom@exemple.fr"],
 	},
 
 	// Qui a le droit de poser le tag des postes clients (le broker le pose via son OAuth client).
@@ -28,13 +29,13 @@
 	// Tests exécutés par Tailscale à chaque modification : la politique est refusée si un test échoue.
 	"tests": [
 		{
-			"src":    "a.nest@arobase.alsace",
+			"src":    "prenom.nom@exemple.fr",
 			"accept": ["tag:support-client:22"],
 			"deny":   ["tag:support-client:3389", "tag:support-client:445", "tag:support-client:5985"],
 		},
 		{
 			"src":  "tag:support-client",
-			"deny": ["tag:support-client:22", "a.nest@arobase.alsace:22"],
+			"deny": ["tag:support-client:22", "prenom.nom@exemple.fr:22"],
 		},
 	],
 }

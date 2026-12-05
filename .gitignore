@@ -7,3 +7,4 @@ escale.pub
 dist/
 src-tauri/target/
 src-tauri/gen/
+tailscale-acl.hujson
