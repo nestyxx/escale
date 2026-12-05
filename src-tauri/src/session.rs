@@ -168,7 +168,7 @@ Start-Service Tailscale -EA SilentlyContinue
     // 2b. Connexion Tailscale EN PREMIER : une clé invalide ou expirée échoue en quelques secondes,
     //     avant l'installation d'OpenSSH (qui peut durer près de 20 minutes sur certains postes).
     progress("Connexion au réseau sécurisé Arobase…");
-    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false (clé masquée)"), || {
+    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false --unattended (clé masquée)"), || {
         let ts = tailscale_exe();
         let ver = run(&ts, &["version"])?.1;
         let nums: Vec<u32> = ver.lines().next().unwrap_or("").split('.').take(2).filter_map(|x| x.trim().parse().ok()).collect();
@@ -182,7 +182,7 @@ Start-Service Tailscale -EA SilentlyContinue
             warn("Tailscale < 1.80 : clé passée en argument (visible brièvement dans les processus).");
             format!("--auth-key={key}")
         };
-        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--reset", &auth]);
+        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--unattended", "--reset", &auth]);
         let _ = fs::remove_file(&key_file);
         let (code, out) = r?;
         if code != 0 { return Err(format!("tailscale up a échoué : {out}")); }

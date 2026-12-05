@@ -17,6 +17,10 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publi
 ### Ajouté (suite)
 - `--headless` (+ `--auth-key-file`) : mode sans fenêtre pour les tests et l'automatisation.
 ### Corrigé
+- **`tailscale up --unattended`** : lancé depuis la fenêtre (compte utilisateur), `tailscale up` sans ce drapeau déconnectait le nœud et échouait sans message (NoState). Le nœud appartient désormais à la machine.
+- La connexion Tailscale se fait avant l'installation d'OpenSSH (une clé invalide échoue en secondes, pas après ~20 min).
+- Un sshd préexistant n'est plus arrêté/désactivé si la session échoue avant son étape.
+- Suppression de la règle de pare-feu fiable même si elle n'existe pas ; message d'erreur Tailscale avec l'état.
 - sshd déjà en cours d'exécution est maintenant **redémarré** pour prendre la configuration (sinon l'écoute sur l'IP Tailscale et le durcissement n'étaient pas appliqués).
 - La tâche de secours supprime elle-même le dossier `bin` (un exe ne peut pas supprimer son propre fichier) : plus de reliquat après nettoyage.
 - `claude-side/Invoke-Fixit.ps1` : le code de retour de Fixit n'était pas récupéré (`Start-Process -PassThru` sans handle).
