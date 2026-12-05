@@ -2,20 +2,20 @@
 
 **Support à distance éphémère pour Windows 11.** Le client lance un seul exécutable, tape un code à 6 chiffres, et un technicien peut se connecter en **SSH** pendant une durée limitée, via **Tailscale**, **sans ouvrir aucun port** chez le client. À la fin (bouton, expiration, fermeture, plantage, redémarrage), **tout est désinstallé et nettoyé**.
 
-> **État : version 0.3.0, pré-version.** Le client est écrit et testé unitairement (`cargo test`, simulation `--dry-run`). **Un premier test réel de bout en bout est concluant** sur un poste Windows 11 26H2 (OpenSSH préinstallé, Tailscale absent) : installation, connexion SSH par Tailscale, Fixit 2.3.0 en JSON, nettoyage complet par la tâche de secours (voir le [journal des versions](CHANGELOG.md)). Restent à tester : poste vierge sans OpenSSH, comptes Entra ID, le broker (code à 6 chiffres) et le skill. Aucun exécutable n'est publié : la 1.0.0 viendra après validation.
+> **État : version 1.0.0.** Exécutable **signé** (Arobase SAS) disponible dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 publié dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
 
 Pensé pour travailler avec [Fixit](https://github.com/nestyxx/fixit) (diagnostic et réparation Windows 11) piloté par Claude Code, mais Escale ne dépend pas de Fixit : il ouvre un SSH, c'est tout.
 
 ## Comment ça marche
 ```
 Technicien (Claude Code)            Broker HTTPS              Client (Escale.exe)
-  /support-code ───────────────►  crée une clé Tailscale
+  skill support-arobase ────────────►  crée une clé Tailscale
                                    à usage unique + code
   ◄────── code 482913 ───────────  (valable 15 min)
   (dicte les 6 chiffres) ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─►  tape 482913, clique « Autoriser »
                                    ◄──── échange le code ────  (clé Tailscale + clé publique SSH)
                                                               installe Tailscale + OpenSSH, ouvre 22
-  ssh support-pc-xxxx  ═════════ réseau privé Tailscale ═════►  « Session active » + nom du poste
+  ssh escale-482913  ═════════ réseau privé Tailscale ═════►  « Connecté » (voyant vert)
                                                               fin : tout est retiré
 ```
 Sans broker, le client peut coller directement une clé d'auth Tailscale (`tskey-auth-…`) à la place des 6 chiffres : voir [mode direct](#mode-direct-sans-broker).
@@ -34,7 +34,7 @@ Sans broker, le client peut coller directement une clé d'auth Tailscale (`tskey
 Journal : `C:\ProgramData\Escale\session.log` (horodaté, étapes, erreurs). **Jamais** de clé, de code ou de mot de passe dedans (filtre systématique + tests).
 
 ## Ce dont vous avez besoin
-- **Un compte Tailscale** (création unique, par vous ; les clients n'en ont pas). Le plan gratuit permet de démarrer (limites à vérifier sur le site de Tailscale).
+- **Un compte Tailscale** (création unique, par vous ; les clients n'en ont pas). Prévoir un **plan payant** pour un usage professionnel (quelques euros par utilisateur et par mois ; vérifier les conditions sur le site de Tailscale) ; le plan gratuit suffit pour essayer.
 - **Postes clients** : Windows 11, accès Internet, WebView2 (présent par défaut sous Windows 11). Droits administrateur (l'UAC est demandée).
 - **Poste technicien** : Tailscale, un client SSH (`ssh` de Windows 10/11 ou OpenSSH), Claude Code si vous pilotez par IA.
 - **Un broker** pour le code à 6 chiffres : voir [docs/broker.md](docs/broker.md) (workflow n8n de référence). Facultatif si vous utilisez le mode direct.
@@ -62,15 +62,17 @@ cargo test                     # tests unitaires : ne modifient pas le système
 **Signature** : un exe non signé qui installe des services déclenche SmartScreen et les antivirus (faux positifs probables). Signez-le (Authenticode OV/EV ou Azure Trusted Signing) : `signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a escale.exe`, puis soumettez-le à Microsoft Defender, hébergez-le en HTTPS et publiez son SHA-256.
 
 ## 4. Utiliser
+Avec le broker : le technicien lance le skill [`support-arobase`](claude-side/skill/support-arobase/SKILL.md) (`New-EscaleSession` → code à dicter), puis `Wait-EscaleSession`, `Invoke-EscaleRemote`, `Remove-EscaleSession`. Configuration technicien : `~/.arobase-escale/config.json` (adresse du broker + jeton ; ne jamais le versionner).
+
 ### Client (3 lignes)
 1. Ouvrez **Escale** et acceptez la demande Windows (« Oui »).
 2. Tapez le **code à 6 chiffres** donné par le technicien, puis cliquez **Autoriser**.
-3. Donnez au technicien le **nom du poste** affiché. Pour arrêter : **Terminer maintenant** (ou fermez la fenêtre).
+3. Le voyant passe au vert (**Connecté**) : le technicien est prévenu automatiquement. Pour arrêter : **Terminer maintenant** (ou fermez la fenêtre).
 
 ### Technicien
 `~/.ssh/config` :
 ```
-Host support-*
+Host escale-*
     User <compte-qui-a-lancé-Escale>
     IdentityFile ~/.ssh/escale
     IdentitiesOnly yes
@@ -78,7 +80,7 @@ Host support-*
     UserKnownHostsFile ~/.ssh/known_hosts_escale
     ServerAliveInterval 30
 ```
-Puis `ssh support-<pc>-xxxx`. Le compte autorisé est celui qui lance Escale (`--allow-user` pour en imposer un). Le dossier [`claude-side/`](claude-side/) contient le `CLAUDE.md` des sessions de diagnostic, la bibliothèque de commandes en lecture seule et `Invoke-Fixit.ps1` (télécharge Fixit avec vérification SHA-256 et le lance en `--json --origine=support`).
+Avec le broker, le poste s'appelle `escale-<code>` (ex. `ssh escale-482913`) et le skill s'en charge. Le compte autorisé est celui qui lance Escale (`--allow-user` pour en imposer un). Le dossier [`claude-side/`](claude-side/) contient le `CLAUDE.md` des sessions de diagnostic, la bibliothèque de commandes en lecture seule et `Invoke-Fixit.ps1` (télécharge Fixit avec vérification SHA-256 et le lance en `--json --origine=support`).
 
 ### Mode direct (sans broker)
 Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique SSH est celle intégrée à l'exe.
@@ -88,6 +90,7 @@ Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique S
 |---|---|
 | `--dry-run` | affiche tout ce qui serait fait, **ne modifie rien** (avec `--auth-key CODE`) ; un code à 6 chiffres n'est jamais échangé |
 | `--cleanup` | nettoyage complet forcé (utilisé aussi par la tâche de secours) |
+| `--host NOM` | nom du poste sur le tailnet (lettres, chiffres, tirets ; sinon `support-<pc>-xxxx`) |
 | `--max-minutes N` | durée maximale (5 à 480, défaut 120) |
 | `--broker-url U` | adresse du broker (sinon valeur de compilation) |
 | `--pubkey-file F` | clé publique SSH (sinon valeur de compilation) |
@@ -106,7 +109,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 | `ssh` refuse la clé | vérifier le compte (`User`), la clé, et `C:\ProgramData\Escale\session.log` côté client |
 | Il reste quelque chose après la session | `Escale.exe --cleanup` (idempotent) puis lire `session.log` |
 
-## Limites connues (pré-version)
+## Limites connues
 - Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par `Add-WindowsCapability`, lente ou bloquée derrière WSUS), format `AllowUsers` des comptes Entra ID/domaine, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
 - Sur les postes clients, la politique d'exécution PowerShell est souvent « Restricted » : lancez toujours les scripts avec `powershell -ExecutionPolicy Bypass`.
 - Fixit, lancé en session SSH (session 0, sans bureau), fonctionne avec `--silencieux --json` (testé sur la 2.3.0).
@@ -114,10 +117,8 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - Windows 11 uniquement.
 
 ## Feuille de route
-- **0.3.0** : code à 6 chiffres + broker (en cours).
-- **0.4.0** : skill Claude Code `/support-code` (paire SSH jetable par session, ouverture de la session de diagnostic).
-- **1.0.0** : validation en conditions réelles, release publique signée avec SHA-256.
-- Ensuite : révocation immédiate du nœud via l'API, notification de fin de session.
+- **1.0.0** : release publique signée (broker n8n, skill `support-arobase`, fenêtre avec voyant d'état).
+- Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
 
 ## Organisation du dépôt
 ```

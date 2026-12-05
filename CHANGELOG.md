@@ -1,8 +1,11 @@
 # Journal des versions
 
-Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publiée après validation en conditions réelles.
+Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
-## [1.0.0] — en préparation (non publiée)
+## [1.0.0] — 2026-12-05
+
+### Validé en conditions réelles (2026-12-05)
+Cycle complet sur un poste Windows 11 : code → broker → Tailscale → SSH → Fixit `--json` (28 s) → fin de session, poste restauré (sshd, pare-feu, Tailscale déconnecté, aucune tâche ni processus résiduel).
 
 ### Ajouté
 - **Fenêtre 1.0** (400×430, non redimensionnable) : voyant d'état (rouge « Non connecté », orange « Connexion… », vert « Connecté »), version affichée, lien vers le projet GitHub, rappel des garanties (connexion chiffrée, rien de copié, tout supprimé à la fin).
@@ -10,15 +13,10 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publi
 - **Nom de poste simple** : avec un code à 6 chiffres, le poste s'appelle `escale-<code>` sur le tailnet ; la fenêtre n'affiche plus que le code. Le technicien n'a rien à demander au client.
 - **Broker n8n** (create / redeem / status) : la clé Tailscale est créée à l'échange (rien n'est stocké), clé SSH jetable par session fournie par le skill. Le client envoie aussi son compte Windows pour que le technicien sache comment se connecter.
 - **Skill `support-arobase`** (`claude-side/skill/support-arobase/`) : ouvre la session, diagnostique avec Fixit à partir du problème décrit par le client, propose puis agit avec accord, clôture.
+- **Échange du code** : 3 tentatives sur erreur réseau, échec journalisé ; le broker tolère un nouvel essai depuis la même IP.
 - **Signature** de l'exécutable (Azure Artifact Signing, même chaîne que Fixit) : `scripts/signer.ps1`.
 
-## [Non publié]
-### À faire avant la 1.0.0
-- Test réel de bout en bout (installation, connexion SSH, nettoyage complet) sur un poste Windows 11 vierge, puis avec Tailscale/OpenSSH préinstallés.
-- Broker n8n et skill `/support-code`.
-- Release publique de `Escale.exe` signé.
-
-## [0.3.0] — en cours
+## [0.3.0]
 ### Ajouté
 - Saisie d'un **code à 6 chiffres** : Escale l'échange auprès d'un broker HTTPS (contrat dans `docs/broker.md`) contre une clé d'auth Tailscale à usage unique et la clé publique SSH de la session. Réponses d'erreur claires (code inconnu/expiré, déjà utilisé, trop d'essais).
 - `--broker-url` et `ESCALE_BROKER_URL` (compilation). La clé publique SSH n'a plus besoin d'être intégrée à l'exe quand le broker la fournit.
