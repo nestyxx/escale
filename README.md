@@ -57,7 +57,7 @@ escale/
 3. Quand c'est fini (ou à tout moment), cliquez **Terminer maintenant** : votre poste est remis comme avant.
 
 ## Signature de code et conversion en .exe
-**Build en un fichier** : `.uild.ps1 -PublicKeyFile $HOME\.ssh\escale.pub` produit `dist\Escale.exe` (clé publique intégrée, admin demandé, SHA-256 écrit à côté). Le client n'a rien d'autre à installer : l'exe installe/désinstalle Tailscale et OpenSSH lui-même (connexion Internet requise).
+**Build en un fichier** : `.build.ps1 -PublicKeyFile $HOME\.ssh\escale.pub` produit `dist\Escale.exe` (clé publique intégrée, admin demandé, SHA-256 écrit à côté). Le client n'a rien d'autre à installer : l'exe installe/désinstalle Tailscale et OpenSSH lui-même (connexion Internet requise).
 
 Conversion manuelle équivalente :
 Un `.ps1` non signé qui installe des services déclenche des alertes ; le **faux positif antivirus est probable** sur un exe ps2exe non signé.
