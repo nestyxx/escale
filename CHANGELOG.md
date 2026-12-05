@@ -5,6 +5,7 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publi
 ## [1.0.0] — en préparation (non publiée)
 
 ### Ajouté
+- **Fenêtre 1.0** (400×430, non redimensionnable) : voyant d'état (rouge « Non connecté », orange « Connexion… », vert « Connecté »), version affichée, lien vers le projet GitHub, rappel des garanties (connexion chiffrée, rien de copié, tout supprimé à la fin).
 - **Nouvelle icône** (écran + bouclier : diagnostic à distance sécurisé) ; `branding/make_icon.py`.
 - **Nom de poste simple** : avec un code à 6 chiffres, le poste s'appelle `escale-<code>` sur le tailnet ; la fenêtre n'affiche plus que le code. Le technicien n'a rien à demander au client.
 - **Broker n8n** (create / redeem / status) : la clé Tailscale est créée à l'échange (rien n'est stocké), clé SSH jetable par session fournie par le skill. Le client envoie aussi son compte Windows pour que le technicien sache comment se connecter.

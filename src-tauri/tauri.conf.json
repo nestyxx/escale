@@ -10,8 +10,8 @@
       {
         "label": "main",
         "title": "Escale",
-        "width": 380,
-        "height": 300,
+        "width": 400,
+        "height": 430,
         "resizable": false,
         "maximizable": false,
         "center": true

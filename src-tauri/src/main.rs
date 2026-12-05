@@ -68,6 +68,19 @@ async fn end_session(app: tauri::AppHandle, sh: TState<'_, Sh>) -> Result<(), St
 #[tauri::command]
 fn quit(app: tauri::AppHandle) { app.exit(0); }
 
+#[derive(Serialize)]
+struct AppInfo { version: String }
+
+#[tauri::command]
+fn app_info(app: tauri::AppHandle) -> AppInfo { AppInfo { version: app.package_info().version.to_string() } }
+
+/// Ouvre la page du projet (adresse fixe, rien n'est passé à un interpréteur de commandes).
+#[tauri::command]
+fn open_repo() {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("rundll32.exe").args(["url.dll,FileProtocolHandler", "https://github.com/nestyxx/escale"]).creation_flags(0x0800_0000).spawn();
+}
+
 fn arg_value(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
@@ -132,7 +145,7 @@ fn main() {
     let shared: Sh = Arc::new(Shared { cfg, broker, active: Mutex::new(None) });
     tauri::Builder::default()
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![start_session, end_session, quit])
+        .invoke_handler(tauri::generate_handler![start_session, end_session, quit, app_info, open_repo])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 let sh: Sh = w.state::<Sh>().inner().clone();
