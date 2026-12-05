@@ -165,8 +165,47 @@ Start-Service Tailscale -EA SilentlyContinue
         })?;
     }
 
+    // 2b. Connexion Tailscale EN PREMIER : une clé invalide ou expirée échoue en quelques secondes,
+    //     avant l'installation d'OpenSSH (qui peut durer près de 20 minutes sur certains postes).
+    progress("Connexion au réseau sécurisé Arobase…");
+    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false (clé masquée)"), || {
+        let ts = tailscale_exe();
+        let ver = run(&ts, &["version"])?.1;
+        let nums: Vec<u32> = ver.lines().next().unwrap_or("").split('.').take(2).filter_map(|x| x.trim().parse().ok()).collect();
+        let by_file = nums.len() == 2 && (nums[0], nums[1]) >= (1, 80);
+        let key_file = tmp_dir().join("k.tmp");
+        let hn = format!("--hostname={host}");
+        let auth = if by_file {
+            fs::write(&key_file, key).map_err(|e| e.to_string())?;
+            format!("--auth-key=file:{}", key_file.display())
+        } else {
+            warn("Tailscale < 1.80 : clé passée en argument (visible brièvement dans les processus).");
+            format!("--auth-key={key}")
+        };
+        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--reset", &auth]);
+        let _ = fs::remove_file(&key_file);
+        let (code, out) = r?;
+        if code != 0 { return Err(format!("tailscale up a échoué : {out}")); }
+        for _ in 0..30 {
+            if let Some(j) = ts_json() {
+                if j["BackendState"] == "Running" {
+                    let ip = j["Self"]["TailscaleIPs"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).find(|s| s.contains('.'))).map(String::from);
+                    if let Some(ip) = ip {
+                        st.ts_ip = ip;
+                        st.ts_dns = j["Self"]["DNSName"].as_str().unwrap_or(host).trim_end_matches('.').to_string();
+                        save_state(st);
+                        return Ok(());
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        let diag = run(&ts, &["status"]).map(|(_, o)| o.lines().take(6).collect::<Vec<_>>().join(" | ")).unwrap_or_default();
+        Err(format!("Tailscale ne s'est pas connecté (code expiré, déjà utilisé ou réseau bloqué ?). État : {diag}"))
+    })?;
+
     // 3. OpenSSH Server
-    progress("Préparation du service de connexion sécurisée…");
+    progress("Installation du service de connexion sécurisée (peut durer plusieurs minutes sur certains postes)…");
     let svc = ps("$s=Get-Service sshd -EA SilentlyContinue; if($s){\"$($s.StartType)|$($s.Status)\"}else{'absent'}")?;
     if svc == "absent" {
         st.installed_openssh = true;
@@ -202,49 +241,12 @@ Start-Service Tailscale -EA SilentlyContinue
         let was = ps(&format!(
             "$d=Get-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -EA SilentlyContinue; $was=$false; \
              if($d){{ $was=($d.Enabled -eq 'True'); if($was){{ Disable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' }} }}; \
-             Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue | Remove-NetFirewallRule; \
+             $r=@(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue); if($r.Count){{ $r | Remove-NetFirewallRule }}; \
              New-NetFirewallRule -DisplayName '{FW_RULE}' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 22 -RemoteAddress '100.64.0.0/10' -Profile Any -Description 'Temporaire - support Arobase' | Out-Null; \
              Write-Output $was"))?;
         st.default_fw_was_enabled = was.eq_ignore_ascii_case("true");
         save_state(st);
         Ok(())
-    })?;
-
-    // 5. Connexion Tailscale
-    progress("Connexion au réseau sécurisé Arobase…");
-    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false (clé masquée)"), || {
-        let ts = tailscale_exe();
-        let ver = run(&ts, &["version"])?.1;
-        let nums: Vec<u32> = ver.lines().next().unwrap_or("").split('.').take(2).filter_map(|x| x.trim().parse().ok()).collect();
-        let by_file = nums.len() == 2 && (nums[0], nums[1]) >= (1, 80);
-        let key_file = tmp_dir().join("k.tmp");
-        let hn = format!("--hostname={host}");
-        let auth = if by_file {
-            fs::write(&key_file, key).map_err(|e| e.to_string())?;
-            format!("--auth-key=file:{}", key_file.display())
-        } else {
-            warn("Tailscale < 1.80 : clé passée en argument (visible brièvement dans les processus).");
-            format!("--auth-key={key}")
-        };
-        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--reset", &auth]);
-        let _ = fs::remove_file(&key_file);
-        let (code, out) = r?;
-        if code != 0 { return Err(format!("tailscale up a échoué : {out}")); }
-        for _ in 0..30 {
-            if let Some(j) = ts_json() {
-                if j["BackendState"] == "Running" {
-                    let ip = j["Self"]["TailscaleIPs"].as_array().and_then(|a| a.iter().filter_map(|v| v.as_str()).find(|s| s.contains('.'))).map(String::from);
-                    if let Some(ip) = ip {
-                        st.ts_ip = ip;
-                        st.ts_dns = j["Self"]["DNSName"].as_str().unwrap_or(host).trim_end_matches('.').to_string();
-                        save_state(st);
-                        return Ok(());
-                    }
-                }
-            }
-            std::thread::sleep(Duration::from_secs(2));
-        }
-        Err("Tailscale ne s'est pas connecté (code expiré, déjà utilisé ou réseau bloqué ?).".to_string())
     })?;
 
     // 6. sshd : écoute sur l'adresse Tailscale uniquement, validation, démarrage
@@ -281,7 +283,10 @@ pub fn cleanup() {
     info("Nettoyage : début.");
     let st = load_state();
 
-    if st.is_some() {
+    // On ne touche à sshd que si la session est allée jusqu'à son étape (état d'origine enregistré) :
+    // sinon (échec avant, p. ex. clé Tailscale invalide) on laisserait un sshd préexistant arrêté et désactivé.
+    let sshd_touched = st.as_ref().map(|s| !s.sshd_prev_start.is_empty()).unwrap_or(false);
+    if sshd_touched {
         attempt("arrêt de sshd", || ps("$s=Get-Service sshd -EA SilentlyContinue; if($s -and $s.Status -ne 'Stopped'){Stop-Service sshd -Force}").map(|_| ()));
     }
     attempt("retrait du bloc sshd_config", || {
@@ -298,11 +303,11 @@ pub fn cleanup() {
     });
     let reenable = st.as_ref().map(|s| s.default_fw_was_enabled).unwrap_or(false);
     attempt("suppression de la règle de pare-feu", || {
-        let mut s = format!("Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue | Remove-NetFirewallRule;");
+        let mut s = format!("$r=@(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue); if($r.Count){{ $r | Remove-NetFirewallRule }};");
         if reenable { s.push_str(" Enable-NetFirewallRule -Name 'OpenSSH-Server-In-TCP' -EA SilentlyContinue;"); }
         ps(&s).map(|_| ())
     });
-    if let Some(s) = &st {
+    if let Some(s) = st.as_ref().filter(|_| sshd_touched) {
         let prev = match s.sshd_prev_start.as_str() { "Automatic" | "Manual" | "Disabled" => s.sshd_prev_start.clone(), _ => "Disabled".into() };
         let running = s.sshd_prev_running;
         attempt("état d'origine de sshd", || {
