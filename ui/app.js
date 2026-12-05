@@ -16,8 +16,39 @@ function tick() {
   const p = (n) => String(n).padStart(2, "0");
   $("count").textContent = `Temps restant : ${p(Math.floor(left / 3600))}:${p(Math.floor((left % 3600) / 60))}:${p(left % 60)}`;
 }
+let actTimer = null, actNext = null, actCount = 0;
+function addAct(l) {
+  let r; try { r = JSON.parse(l); } catch { return; }
+  const box = $("act");
+  const empty = box.querySelector(".actempty"); if (empty) empty.remove();
+  const d = document.createElement("div");
+  if (r.k === "cmd") {
+    d.className = "c"; actCount++; $("actn").textContent = "(" + actCount + ")";
+    const t = document.createElement("span"); t.className = "t"; t.textContent = r.t; d.append(t, document.createTextNode(r.x));
+  } else if (r.k === "xfer") {
+    d.className = "c"; actCount++; $("actn").textContent = "(" + actCount + ")";
+    const t = document.createElement("span"); t.className = "t"; t.textContent = r.t; d.append(t, document.createTextNode("Transfert de fichier : " + r.x));
+  } else if (r.k === "shell") {
+    d.className = "c"; actCount++; $("actn").textContent = "(" + actCount + ")";
+    const t = document.createElement("span"); t.className = "t"; t.textContent = r.t; d.append(t, document.createTextNode("Session interactive ouverte"));
+  } else if (r.k === "out") { d.className = "o"; d.textContent = r.x; }
+  else if (r.k === "end") { d.className = "e"; d.textContent = "Terminé (code " + r.x + ")"; }
+  else { return; }
+  d.addEventListener("click", () => d.classList.toggle("open"));
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+}
+async function pollAct() {
+  try {
+    const a = await invoke("activity", { from: actNext });
+    actNext = a.next;
+    a.lines.forEach(addAct);
+  } catch {}
+}
+function startAct() { actNext = null; actCount = 0; $("side").hidden = false; invoke("resize_window", { width: 880, height: 470 }); pollAct(); actTimer = setInterval(pollAct, 1000); }
 function ended(msg) {
-  clearInterval(timer);
+  clearInterval(timer); clearInterval(actTimer);
+  $("side").hidden = true; invoke("resize_window", { width: 400, height: 430 });
   $("endmsg").textContent = msg;
   setStatus("off", "Non connecté");
   show("v-end");
@@ -46,6 +77,7 @@ $("go").addEventListener("click", async () => {
     tick(); timer = setInterval(tick, 1000);
     show("v-live");
     setStatus("on", "Connecté");
+    startAct();
   } catch (err) {
     $("err").textContent = String(err);
     $("err").hidden = false;

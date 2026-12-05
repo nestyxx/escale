@@ -68,6 +68,12 @@ fn ts_json() -> Option<Value> {
     serde_json::from_slice(&out.stdout).ok()
 }
 
+/// Enveloppe SSH : sshd lance Escale.exe (copie de secours signee) qui journalise chaque commande du technicien
+/// (et l'affiche au client) avant de l'executer.
+fn force_command() -> String {
+    format!("\"{}\" --ssh-wrapper", bin_dir().join("Escale.exe").display())
+}
+
 fn read(p: &PathBuf) -> String { fs::read_to_string(p).unwrap_or_default() }
 
 // ---------------------------------------------------------------------------------------------
@@ -110,7 +116,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         Ok(()) => {
             st.active = true;
             if dry() { st.ts_dns = "(simulation)".into(); log("DRYRUN", "[SIMULATION] Afficher le nom du poste et le compte à rebours"); }
-            else { save_state(&st); info(&format!("Session ACTIVE : {} ({}), expire dans {max} min.", st.ts_dns, st.ts_ip)); }
+            else { save_state(&st); info(&format!("Session ACTIVE : {} ({}), expire dans {max} min.", st.ts_dns, st.ts_ip)); journal(&format!("OUVERTE - technicien Arobase connecte pour {max} min maximum (poste {})", st.ts_hostname)); }
             Ok(st)
         }
         Err(e) => {
@@ -235,7 +241,7 @@ Start-Service Tailscale -EA SilentlyContinue
             let def = sshd_exe().with_file_name("sshd_config_default");
             if def.exists() { fs::copy(&def, sshd_config()).map_err(|e| e.to_string())?; } else { fs::write(sshd_config(), "").map_err(|e| e.to_string())?; }
         }
-        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, None)).map_err(|e| e.to_string())
+        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, None, Some(&force_command()))).map_err(|e| e.to_string())
     })?;
     step("Poser la clé publique Arobase dans administrators_authorized_keys (SYSTEM + Administrateurs)", || {
         fs::create_dir_all(ssh_dir()).map_err(|e| e.to_string())?;
@@ -257,7 +263,7 @@ Start-Service Tailscale -EA SilentlyContinue
     // 6. sshd : écoute sur l'adresse Tailscale uniquement, validation, démarrage
     step("Restreindre sshd à l'adresse Tailscale, valider la config (sshd -t), démarrer sshd", || {
         let ip = st.ts_ip.clone();
-        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, Some(&ip))).map_err(|e| e.to_string())?;
+        fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, Some(&ip), Some(&force_command()))).map_err(|e| e.to_string())?;
         let (c, o) = run(&sshd_exe(), &["-t"])?;
         if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
         ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
@@ -341,8 +347,7 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
             Ok(())
         });
     }
-    attempt("suppression des fichiers temporaires", || { let _ = fs::remove_dir_all(tmp_dir()); let _ = fs::remove_dir_all(tools_dir()); Ok(()) });
-    attempt("suppression de la tâche planifiée de secours", || ps(&format!("Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -EA SilentlyContinue")).map(|_| ()));
+    attempt("suppression des fichiers temporaires", || { let _ = fs::remove_dir_all(tmp_dir()); let _ = fs::remove_dir_all(tools_dir()); let _ = fs::remove_file(activity_log()); Ok(()) });
     attempt("suppression de l'état de session", || { let _ = fs::remove_file(state_file()); Ok(()) });
     attempt("suppression de la copie de secours de l'exe", || {
         let running_from_bin = std::env::current_exe().map(|p| p.starts_with(bin_dir())).unwrap_or(false);
@@ -354,5 +359,8 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
         Ok(())
     });
     info("Nettoyage : terminé. (Le journal session.log est conservé.)");
+    journal("TERMINEE - acces supprime, poste nettoye");
     if !dry() { let _ = fs::remove_file(&lock); }
+    // Dernière étape : si le nettoyage tourne DANS la tâche, la supprimer l'interrompt (tout le reste est déjà fait).
+    attempt("suppression de la tâche planifiée de secours", || ps(&format!("if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}")).map(|_| ()));
 }

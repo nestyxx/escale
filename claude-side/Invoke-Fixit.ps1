@@ -18,6 +18,7 @@
     éventuellement dans la session de l'utilisateur connecté avec -AsUser).
 #>
 
+$ProgressPreference = 'SilentlyContinue'
 $Script:ArobaseWork = Join-Path $env:ProgramData 'Escale'
 $Script:FixitDir    = Join-Path $Script:ArobaseWork 'tools'
 $Script:FixitExe    = Join-Path $Script:FixitDir 'Fixit.exe'

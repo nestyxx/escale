@@ -1,8 +1,37 @@
-# Escale
+<p align="center"><img src="branding/icone.svg" alt="Escale" width="112" height="112"></p>
 
-**Support à distance éphémère pour Windows 11.** Le client lance un seul exécutable, tape un code à 6 chiffres, et un technicien peut se connecter en **SSH** pendant une durée limitée, via **Tailscale**, **sans ouvrir aucun port** chez le client. À la fin (bouton, expiration, fermeture, plantage, redémarrage), **tout est désinstallé et nettoyé**.
+<h1 align="center">Escale</h1>
 
-> **État : version 1.0.0.** Exécutable **signé** (Arobase SAS) disponible dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 publié dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
+<p align="center"><strong>Support à distance éphémère pour Windows 11 : le client tape un code à 6 chiffres, un technicien se connecte en SSH par Tailscale, voit tout ce qu'il fait, et tout est supprimé à la fin.</strong><br>
+<em>Short-lived remote support for Windows 11: the customer types a 6-digit code, a technician connects over SSH through Tailscale with every command shown live on the customer's screen, and everything is removed at the end. French interface.</em></p>
+
+<p align="center">
+  <a href="https://github.com/nestyxx/escale/releases/latest"><img alt="Dernière version" src="https://img.shields.io/github/v/release/nestyxx/escale?label=version&color=E8543F"></a>
+  <img alt="Windows 11" src="https://img.shields.io/badge/Windows-11-E8543F">
+  <img alt="Exécutable signé" src="https://img.shields.io/badge/ex%C3%A9cutable-sign%C3%A9-E8543F">
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/captures/session-active-sombre.png">
+    <img alt="Fenêtre Escale : voyant Connecté, code de session, et à droite les commandes du technicien avec leurs résultats" src="docs/captures/session-active.png" width="860">
+  </picture>
+</p>
+
+> La capture montre des données fictives. À droite : **ce que fait le technicien**, en direct.
+
+## Pourquoi Escale ?
+
+Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
+
+> **État : version 1.1.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
+
+## Transparence pour le client
+
+- **Voyant** : rouge « Non connecté », orange « Connexion… », vert « Connecté ».
+- **Panneau « Ce que fait le technicien »** : chaque commande (décodée, lisible), son résultat tronqué et son code de sortie, les transferts de fichiers. Un clic déplie une ligne.
+- **Rien ne contourne ce journal** : sshd est configuré avec `ForceCommand` vers `Escale.exe --ssh-wrapper`, donc toute commande SSH passe par lui avant d'être exécutée.
+- **Historique conservé** après la session dans `C:\escale-log.txt` (même principe que `C:\fixit-log.txt`) : `date | compte@poste | escale | COMMANDE / RESULTAT / FIN / TRANSFERT | texte`. Fixit y ajoute son propre journal (`origine=support`) dans `C:\fixit-log.txt`.
 
 Pensé pour travailler avec [Fixit](https://github.com/nestyxx/fixit) (diagnostic et réparation Windows 11) piloté par Claude Code, mais Escale ne dépend pas de Fixit : il ouvre un SSH, c'est tout.
 
@@ -29,7 +58,8 @@ Sans broker, le client peut coller directement une clé d'auth Tailscale (`tskey
 | Clé publique SSH | ajoutée à `C:\ProgramData\ssh\administrators_authorized_keys` (ACL SYSTEM + Administrateurs) | seule notre ligne est retirée ; fichier supprimé s'il est vide |
 | Pare-feu | règle « Escale SSH » : TCP 22 **depuis 100.64.0.0/10 uniquement** ; la règle OpenSSH par défaut (ouverte à tous) est **désactivée** | règle supprimée, règle d'origine réactivée si elle l'était |
 | Tâche planifiée `Escale-Cleanup` (SYSTEM) | filet de sécurité : nettoie à l'expiration et **au redémarrage**, même si Escale a été tué | supprimée |
-| `C:\ProgramData\Escale` (accès SYSTEM + Administrateurs) | état, copie de secours de l'exe, fichiers temporaires | tout supprimé **sauf `session.log`** |
+| `C:\ProgramData\Escale` (accès SYSTEM + Administrateurs) | état, copie de secours de l'exe (c'est elle qui sert d'enveloppe SSH), flux d'activité | tout supprimé **sauf `session.log`** |
+| `C:\escale-log.txt` | historique lisible des commandes du technicien | **conservé** (c'est la trace pour le client) |
 
 Journal : `C:\ProgramData\Escale\session.log` (horodaté, étapes, erreurs). **Jamais** de clé, de code ou de mot de passe dedans (filtre systématique + tests).
 
@@ -91,6 +121,7 @@ Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique S
 | `--dry-run` | affiche tout ce qui serait fait, **ne modifie rien** (avec `--auth-key CODE`) ; un code à 6 chiffres n'est jamais échangé |
 | `--cleanup` | nettoyage complet forcé (utilisé aussi par la tâche de secours) |
 | `--host NOM` | nom du poste sur le tailnet (lettres, chiffres, tirets ; sinon `support-<pc>-xxxx`) |
+| `--ssh-wrapper` | usage interne (appelé par sshd) : journalise puis exécute la commande SSH du technicien |
 | `--max-minutes N` | durée maximale (5 à 480, défaut 120) |
 | `--broker-url U` | adresse du broker (sinon valeur de compilation) |
 | `--pubkey-file F` | clé publique SSH (sinon valeur de compilation) |
@@ -105,7 +136,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 |---|---|
 | « Code inconnu ou expiré » | les codes durent 15 min et ne servent qu'une fois : en redemander un |
 | « Tailscale est déjà connecté à un autre réseau » | Escale refuse pour ne pas déconnecter le client de son propre tailnet |
-| SmartScreen / antivirus bloque l'exe | exe non signé : le signer (voir §3) |
+| SmartScreen / antivirus bloque l'exe | exe non signé : le signer (voir §3). Un antivirus à détection comportementale (testé avec Kaspersky) a supprimé une première version de l'enveloppe quand c'était un script PowerShell : c'est pourquoi elle est intégrée à l'exe signé |
 | `ssh` refuse la clé | vérifier le compte (`User`), la clé, et `C:\ProgramData\Escale\session.log` côté client |
 | Il reste quelque chose après la session | `Escale.exe --cleanup` (idempotent) puis lire `session.log` |
 
@@ -118,11 +149,13 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 
 ## Feuille de route
 - **1.0.0** : release publique signée (broker n8n, skill `support-arobase`, fenêtre avec voyant d'état).
+- **1.1.0** : panneau des commandes du technicien en direct, historique `C:\escale-log.txt`, nouvelle icône.
 - Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
 
 ## Organisation du dépôt
 ```
 src-tauri/   application Rust (Tauri 2)        ui/       interface HTML/CSS/JS sans build
+branding/    icône (icone.svg, make_icon.py)    docs/captures/  captures du README
 docs/        broker.md …                        claude-side/  CLAUDE.md, diagnostics.md, Invoke-Fixit.ps1
 tests/       CHECKLIST-TESTS.md (test réel)     legacy/   prototype PowerShell 0.1.0 (référence)
 tailscale-acl.example.hujson   modèle de politique ACL

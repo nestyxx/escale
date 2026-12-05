@@ -17,6 +17,7 @@ pub fn dry() -> bool { DRY.load(Ordering::Relaxed) }
 pub fn program_data() -> PathBuf { PathBuf::from(env::var("ProgramData").unwrap_or_else(|_| "C:\\ProgramData".into())) }
 pub fn work_dir() -> PathBuf { program_data().join("Escale") }
 pub fn log_file() -> PathBuf { work_dir().join("session.log") }
+pub fn activity_log() -> PathBuf { work_dir().join("activite-technicien.log") }
 pub fn state_file() -> PathBuf { work_dir().join("state.json") }
 pub fn tmp_dir() -> PathBuf { work_dir().join("tmp") }
 pub fn bin_dir() -> PathBuf { work_dir().join("bin") }
@@ -57,6 +58,17 @@ pub fn log(level: &str, msg: &str) {
         }
     }
 }
+/// Historique lisible a la racine, comme C:\fixit-log.txt : C:\escale-log.txt.
+pub fn journal(msg: &str) {
+    if dry() { return; }
+    let drive = env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
+    let who = format!("{}\\{}@{}", env::var("USERDOMAIN").unwrap_or_default(), env::var("USERNAME").unwrap_or_default(), env::var("COMPUTERNAME").unwrap_or_default());
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+    if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(format!("{drive}\\escale-log.txt")) {
+        let _ = writeln!(f, "{ts} | {who} | escale | SESSION | {}", mask(msg));
+    }
+}
+
 pub fn info(m: &str) { log("INFO", m) }
 pub fn warn(m: &str) { log("WARN", m) }
 pub fn error(m: &str) { log("ERREUR", m) }

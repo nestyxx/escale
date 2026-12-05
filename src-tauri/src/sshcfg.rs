@@ -18,7 +18,7 @@ pub fn remove_block(existing: &str) -> String {
 }
 
 /// Bloc durci placé EN TÊTE (sshd : la première valeur l'emporte).
-pub fn set_block(existing: &str, user: &str, listen: Option<&str>) -> String {
+pub fn set_block(existing: &str, user: &str, listen: Option<&str>, force: Option<&str>) -> String {
     let mut b: Vec<String> = vec![
         BEGIN.into(), "PubkeyAuthentication yes".into(), "PasswordAuthentication no".into(),
         "KbdInteractiveAuthentication no".into(), "PermitEmptyPasswords no".into(),
@@ -26,6 +26,7 @@ pub fn set_block(existing: &str, user: &str, listen: Option<&str>) -> String {
         "MaxAuthTries 3".into(), "LoginGraceTime 30".into(), "ClientAliveInterval 60".into(), "ClientAliveCountMax 3".into(),
     ];
     if let Some(ip) = listen { b.push(format!("ListenAddress {ip}")); }
+    if let Some(f) = force { b.push(format!("ForceCommand {f}")); }
     b.push(END.into());
     b.extend(lines(&remove_block(existing)));
     join(&b)
@@ -63,14 +64,14 @@ mod tests {
     const ORIG: &str = "Port 22\r\nMatch Group administrators\r\n  AuthorizedKeysFile x\r\n";
     #[test]
     fn bloc_en_tete_et_idempotent() {
-        let a = set_block(ORIG, "alex", Some("100.1.2.3"));
-        let b = set_block(&a, "alex", Some("100.1.2.3"));
+        let a = set_block(ORIG, "alex", Some("100.1.2.3"), Some("powershell -File x.ps1"));
+        let b = set_block(&a, "alex", Some("100.1.2.3"), Some("powershell -File x.ps1"));
         assert_eq!(a, b);
-        assert!(a.starts_with(BEGIN) && a.contains("PasswordAuthentication no") && a.contains("AllowUsers alex") && a.contains("ListenAddress 100.1.2.3"));
+        assert!(a.starts_with(BEGIN) && a.contains("PasswordAuthentication no") && a.contains("AllowUsers alex") && a.contains("ListenAddress 100.1.2.3") && a.contains("ForceCommand powershell -File x.ps1"));
         assert_eq!(a.matches(BEGIN).count(), 1);
     }
     #[test]
-    fn retrait_restaure_l_original() { assert_eq!(remove_block(&set_block(ORIG, "a", None)), ORIG); }
+    fn retrait_restaure_l_original() { assert_eq!(remove_block(&set_block(ORIG, "a", None, None)), ORIG); }
     #[test]
     fn cles_autres_conservees() {
         let o = "ssh-ed25519 AAAAOTHER autre\r\n";

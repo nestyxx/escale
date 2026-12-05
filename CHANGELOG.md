@@ -2,6 +2,22 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.1.0] — 2026-12-05
+
+### Ajouté
+- **Panneau « Ce que fait le technicien »** dans la fenêtre (à droite, avec défilement) : commandes lisibles, résultats, codes de sortie, transferts de fichiers, en direct.
+- **Enveloppe SSH** : `Escale.exe --ssh-wrapper` (`ForceCommand` de sshd) journalise chaque commande avant de l'exécuter ; aucune commande SSH ne la contourne.
+- **Historique à la racine** `C:\escale-log.txt` (comme `C:\fixit-log.txt`), conservé après la session, avec l'ouverture et la fin de session.
+- **Nouvelle icône** dans le style des icônes Arobase et MailBridge (corail `#E8543F`, bouclier et tracé de diagnostic) ; README refondu sur le modèle de MailBridge, avec captures.
+
+### Corrigé
+- Le nettoyage supprime la tâche de secours **en dernier** (lancé depuis la tâche, sa suppression l'interrompait et laissait `state.json` et `bin`) ; suppression tolérante si la tâche n'existe plus.
+- Skill et `Invoke-Fixit.ps1` coupent les barres de progression PowerShell (leur flux XML tronquait la sortie d'erreur).
+- La fenêtre se recentre à l'agrandissement et ne dépasse plus de l'écran.
+
+### Notes de test réel
+- Une première enveloppe en script PowerShell a été **supprimée par Kaspersky** (détection comportementale `PDM:Trojan.Win32.Generic`) ; remplacée par le mode `--ssh-wrapper` de l'exécutable signé, qui passe sans détection (session complète, `scp`, Fixit 2.3.0 en JSON).
+
 ## [1.0.0] — 2026-12-05
 
 ### Validé en conditions réelles (2026-12-05)

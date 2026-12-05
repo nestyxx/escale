@@ -63,6 +63,7 @@ function Wait-EscaleSession {
 
 function Invoke-EscaleRemote {
   param($Session, [Parameter(Mandatory)][string]$Script)
+  $Script = '$ProgressPreference = ''SilentlyContinue''; ' + $Script   # sinon les barres de progression noient le flux d'erreur (XML tronque)
   $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
   $o = Invoke-EscaleSsh $Session "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64"
   ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com|^#< CLIXML|<Objs ' }) -join "`n"

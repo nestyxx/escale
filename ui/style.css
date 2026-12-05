@@ -1,10 +1,13 @@
-:root { color-scheme: light dark; --bg:#fff; --fg:#1b1b1b; --mut:#5f6368; --acc:#0e639c; --bd:#c8ccd0; }
-@media (prefers-color-scheme: dark) { :root { --bg:#1e1f22; --fg:#e8eaed; --mut:#9aa0a6; --bd:#3c4043; } }
+:root { color-scheme: light dark; --bg:#fff; --fg:#1b1b1b; --mut:#5f6368; --acc:#E8543F; --bd:#c8ccd0; }
+@media (prefers-color-scheme: dark) { :root { --acc:#F06A55; --bg:#1e1f22; --fg:#e8eaed; --mut:#9aa0a6; --bd:#3c4043; } }
 * { box-sizing: border-box; }
 html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:14px "Segoe UI", system-ui, sans-serif; overflow:hidden; user-select:none; }
-main { padding:18px 24px; height:100%; display:flex; flex-direction:column; }
+main { padding:18px 24px; height:100%; display:flex; flex-direction:row; gap:24px; }
+.left { width:352px; flex:none; display:flex; flex-direction:column; min-height:0; }
+aside { flex:1; min-width:0; min-height:0; display:flex; flex-direction:column; border-left:1px solid var(--bd); padding-left:24px; }
+aside[hidden] { display:none; }
 h1 { margin:0 0 8px; font-size:22px; letter-spacing:.5px; color:var(--acc); }
-section { display:flex; flex-direction:column; flex:1; }
+section { display:flex; flex-direction:column; flex:1; min-height:0; }
 section[hidden] { display:none; }
 .intro { margin:0 0 12px; line-height:1.4; }
 label { color:var(--mut); font-size:12px; margin-bottom:4px; }
@@ -42,3 +45,15 @@ footer { display:flex; gap:6px; justify-content:center; margin-top:10px; padding
 footer a { color:var(--acc); text-decoration:none; cursor:pointer; }
 footer a:hover { text-decoration:underline; }
 #live-code { text-align:center; font-size:26px; letter-spacing:.2em; }
+
+/* --- 1.1 : activité du technicien --- */
+.acth { margin:4px 0 8px; font-size:12px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
+.acth span { color:var(--acc); }
+.act { flex:1; min-height:0; overflow-y:auto; border:1px solid var(--bd); border-radius:6px; padding:8px 10px; font:11.5px/1.45 Consolas, monospace; user-select:text; }
+.act .c { color:var(--fg); white-space:pre-wrap; word-break:break-word; margin:6px 0 2px; max-height:6.5em; overflow:hidden; cursor:pointer; }
+.act .c::before { content:"▸ "; color:var(--acc); }
+.act .o { color:var(--mut); white-space:pre-wrap; word-break:break-word; margin:0 0 4px 14px; max-height:5.8em; overflow:hidden; cursor:pointer; border-left:2px solid var(--bd); padding-left:8px; }
+.act .open { max-height:none; }
+.act .t { color:var(--mut); font-size:10px; margin-right:6px; }
+.act .e { color:var(--mut); font-size:10.5px; margin:0 0 6px 14px; }
+.actempty { color:var(--mut); font:12px "Segoe UI", system-ui, sans-serif; margin:0; }

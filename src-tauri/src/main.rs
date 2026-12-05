@@ -4,6 +4,7 @@ mod credentials;
 mod session;
 mod sshcfg;
 mod util;
+mod wrapper;
 
 use serde::Serialize;
 use session::{Config, DEFAULT_MAX};
@@ -68,6 +69,30 @@ async fn end_session(app: tauri::AppHandle, sh: TState<'_, Sh>) -> Result<(), St
 #[tauri::command]
 fn quit(app: tauri::AppHandle) { app.exit(0); }
 
+/// Journal d'activité du technicien (écrit par l'enveloppe SSH) : lignes JSON à partir d'un décalage en octets.
+#[derive(Serialize)]
+struct Activity { next: u64, lines: Vec<String> }
+
+#[tauri::command]
+fn activity(from: Option<u64>) -> Activity {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(util::activity_log()) else { return Activity { next: 0, lines: vec![] } };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let from = match from { Some(o) if o <= len => o, Some(_) => 0, None => len }; // None : « à partir de maintenant »
+    let _ = f.seek(SeekFrom::Start(from));
+    let mut buf = Vec::new();
+    let _ = f.take(256 * 1024).read_to_end(&mut buf);
+    // ne rendre que des lignes complètes
+    let end = buf.iter().rposition(|b| *b == b'\n').map(|i| i + 1).unwrap_or(0);
+    let text = String::from_utf8_lossy(&buf[..end]).to_string();
+    Activity { next: from + end as u64, lines: text.lines().filter(|l| !l.trim().is_empty()).map(|l| l.to_string()).collect() }
+}
+
+#[tauri::command]
+fn resize_window(app: tauri::AppHandle, width: f64, height: f64) {
+    if let Some(w) = app.get_webview_window("main") { let _ = w.set_size(tauri::LogicalSize::new(width, height)); let _ = w.center(); }
+}
+
 #[derive(Serialize)]
 struct AppInfo { version: String }
 
@@ -88,6 +113,7 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
+    if has("--ssh-wrapper") { std::process::exit(wrapper::run()); } // ForceCommand de sshd : journalise puis exécute la commande du technicien
     let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
@@ -145,7 +171,7 @@ fn main() {
     let shared: Sh = Arc::new(Shared { cfg, broker, active: Mutex::new(None) });
     tauri::Builder::default()
         .manage(shared)
-        .invoke_handler(tauri::generate_handler![start_session, end_session, quit, app_info, open_repo])
+        .invoke_handler(tauri::generate_handler![start_session, end_session, quit, app_info, open_repo, activity, resize_window])
         .on_window_event(|w, ev| {
             if let WindowEvent::CloseRequested { api, .. } = ev {
                 let sh: Sh = w.state::<Sh>().inner().clone();

@@ -8,6 +8,7 @@
 </head>
 <body>
 <main>
+<div class="left">
   <header>
     <img src="logo.png" alt="" width="36" height="36">
     <div class="brand"><h1>Escale</h1><span>Assistance à distance Arobase</span></div>
@@ -39,8 +40,7 @@
     <button id="name" class="name" title="Cliquer pour copier" hidden></button>
     <p id="count" class="count"></p>
     <ul class="facts ok">
-      <li>Réseau privé chiffré actif</li>
-      <li>Accès limité à la clé du technicien</li>
+      <li>Réseau privé chiffré actif, accès limité à la clé du technicien</li>
       <li>Tout est supprimé à la fin de la session</li>
     </ul>
     <button id="stop" class="danger">Terminer maintenant</button>
@@ -58,6 +58,12 @@
     <span>·</span>
     <a id="repo" href="#" title="Code source et documentation">GitHub</a>
   </footer>
+</div>
+<aside id="side" hidden>
+  <h2 class="acth">Ce que fait le technicien <span id="actn"></span></h2>
+  <div id="act" class="act" aria-live="polite"><p class="actempty">Aucune commande pour l'instant. Chaque commande lancée sur votre poste apparaît ici, avec son résultat.</p></div>
+  <p class="hint">Historique complet conservé dans <b>C:\escale-log.txt</b></p>
+</aside>
 </main>
 <script src="app.js"></script>
 </body>
