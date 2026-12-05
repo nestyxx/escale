@@ -1,0 +1,6 @@
+escale.config.json
+*.pub
+*.key
+*.pem
+*.pfx
+Escale.exe

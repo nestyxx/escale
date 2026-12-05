@@ -1,0 +1,68 @@
+# Checklist de test de bout en bout (sur VM Hyper-V jetable Windows 11, avec point de contrôle)
+
+Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorized, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (`tag:arobase-tech`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
+
+## 0. Avant
+- [ ] `Invoke-Pester tests` (Pester 5) vert sur le poste de dev ; `-DryRun -NoGui` lu et compris.
+- [ ] Sur la VM : noter l'état initial : `Get-Service sshd`, `Get-WindowsCapability -Online -Name OpenSSH.Server*`, `Get-NetFirewallRule -DisplayName 'OpenSSH*'`, présence de `C:\ProgramData\ssh`, de Tailscale, `Get-ScheduledTask Escale*`.
+
+## 1. Lancement (client)
+- [ ] Double-clic sur l'exe/script : UAC demandé ; refus UAC → message clair, rien modifié.
+- [ ] Fenêtre en français, texte rassurant, **rien ne démarre** avant « Autoriser » ; « Annuler » ferme sans rien faire.
+- [ ] Code mal formé → message d'erreur, aucune modification. Clé déjà utilisée/expirée → échec propre + retour arrière (rien de résiduel).
+- [ ] Code valide → progression, puis « Session active », nom Tailscale du poste lisible, compte à rebours, bouton « Terminer maintenant ».
+- [ ] `session.log` : horodaté, étapes visibles, **aucune** clé (`Select-String tskey C:\ProgramData\Escale\session.log` → vide).
+
+## 2. Vérifications côté client pendant la session
+- [ ] `Get-Service sshd` Running ; `sshd -T` : `passwordauthentication no`, `allowusers`, `listenaddress 100.x`.
+- [ ] Règle « Escale SSH » présente (RemoteAddress 100.64.0.0/10) ; règle « OpenSSH-Server-In-TCP » **désactivée**.
+- [ ] Depuis le LAN (hors Tailscale) : `Test-NetConnection <ip LAN> -Port 22` → échec.
+- [ ] `icacls C:\ProgramData\ssh\administrators_authorized_keys` : SYSTEM + Administrators seulement ; une ligne `… escale-session`.
+- [ ] `icacls C:\ProgramData\Escale` : SYSTEM + Administrators seulement.
+- [ ] Tâche `Escale-Cleanup` (SYSTEM, déclencheurs : expiration + démarrage).
+- [ ] Console Tailscale : nœud `support-<pc>-xxxx`, tag `tag:support-client`, éphémère.
+
+## 3. Connexion SSH depuis le poste technicien
+- [ ] `ssh support-<pc>-xxxx` avec la clé dédiée → shell PowerShell/cmd, `whoami` = compte autorisé.
+- [ ] Connexion avec mot de passe refusée ; avec un autre utilisateur refusée ; avec une autre clé refusée.
+- [ ] ACL : depuis le poste client, `ping`/`ssh` vers le technicien ou un autre client → **impossible** ; depuis le technicien : seul le port 22 passe (`Test-NetConnection -Port 3389` échoue).
+- [ ] 2e poste client simultané : les deux ne se voient pas.
+
+## 4. Fixit
+- [ ] `Install-Fixit` : hachage SHA-256 vérifié (altérer le fichier → refus).
+- [ ] Lancer `tests/Test-FixitSession.ps1` **dans la session SSH** : noter pour chaque méthode (Direct/Task) et mode (`--lister`, `--diagnostic`, `--problemes`) le code de retour, la sortie, le journal. **Reporter le résultat ici : ________** (c'est la réponse à « `--silencieux` fonctionne-t-il sans bureau ? »).
+- [ ] `Invoke-Fixit -Mode Diagnostic` : code 0, fin de `C:\fixit-log.txt` renvoyée.
+- [ ] Action en `-Simulation` : code 0, rien modifié. `--forcer` refusé par la fonction.
+
+## 5. Fins de session (rejouer 5a → 5e, un point de contrôle chacun)
+- [ ] 5a **Bouton** « Terminer maintenant ».
+- [ ] 5b **Expiration** (lancer avec `-MaxMinutes 5`).
+- [ ] 5c **Fermeture de la fenêtre** (confirmation demandée).
+- [ ] 5d **Plantage** : tuer le processus du script (`Stop-Process`) → la tâche de secours nettoie à l'expiration (`-MaxMinutes 5`) ; ou lancer `Start-ScheduledTask Escale-Cleanup`.
+- [ ] 5e **Redémarrage** en pleine session → au démarrage la tâche nettoie.
+- [ ] 5f `-Cleanup` lancé à la main deux fois de suite (idempotence, aucune erreur).
+- [ ] 5g Échec en cours d'installation (couper le réseau pendant le téléchargement) → retour arrière automatique.
+
+## 6. Vérification « il ne reste RIEN » (après chaque fin)
+```powershell
+Get-Service sshd -ErrorAction SilentlyContinue            # absent, ou état d'origine
+Get-NetFirewallRule -DisplayName 'Escale*' -ErrorAction SilentlyContinue   # vide
+Get-NetFirewallRule -Name OpenSSH-Server-In-TCP -ErrorAction SilentlyContinue | % Enabled   # état d'origine
+Select-String 'escale-session' C:\ProgramData\ssh\administrators_authorized_keys -ErrorAction SilentlyContinue  # vide
+Select-String 'Escale' C:\ProgramData\ssh\sshd_config -ErrorAction SilentlyContinue  # vide
+Get-ScheduledTask 'Escale*' -ErrorAction SilentlyContinue   # vide
+Get-ChildItem C:\ProgramData\Escale                  # seulement session.log
+Test-Path 'C:\Program Files\Tailscale'                        # False si installé par le script
+Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si installé par le script
+& 'C:\Program Files\Tailscale\tailscale.exe' status           # (si resté installé) Logged out
+```
+- [ ] Console Tailscale : le nœud a disparu (éphémère ; sinon le supprimer à la main).
+- [ ] Tailscale/OpenSSH **préinstallés** : toujours présents, sshd dans son état d'origine, `sshd_config` identique à l'original (comparer avec une copie prise avant).
+- [ ] Poste avec Tailscale déjà connecté à un autre tailnet : le script **refuse** de continuer.
+- [ ] `session.log` conservé, sans secret.
+
+## 7. Cas limites
+- [ ] Compte Entra ID (`AzureAD\prenom`) / domaine : `AllowUsers` accepte-t-il le format ? Sinon `-AllowUser`.
+- [ ] Proxy d'entreprise / pas d'accès à `pkgs.tailscale.com` → message clair + repli winget.
+- [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : repli (clé en argument, avertissement journalisé).
+- [ ] Antivirus / SmartScreen sur l'exe non signé (voir README, signature).
