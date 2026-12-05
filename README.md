@@ -42,8 +42,8 @@ Journal : `C:\ProgramData\Escale\session.log` (horodaté, étapes, erreurs). **J
 
 ## 1. Configurer Tailscale (une fois)
 1. Créez le compte et le tailnet ; activez **MagicDNS**.
-2. **ACL** : *Access controls* → collez [`tailscale-acl.hujson`](tailscale-acl.hujson). Elle **remplace la politique par défaut « tout autorisé »** et ne permet que `tag:arobase-tech` → `tag:support-client:22`. Un client ne peut rien initier et les clients ne se voient pas. Renommez les tags si vous voulez (cohérence avec le broker). Les `tests` intégrés doivent passer.
-3. **Poste technicien** : installez Tailscale et donnez-lui le tag `tag:arobase-tech` (console → machine → *Edit ACL tags*).
+2. **ACL** : *Access controls → JSON editor* → collez [`tailscale-acl.hujson`](tailscale-acl.hujson). Elle **remplace la politique par défaut « tout autorisé »** et ne permet que `group:techs` → `tag:support-client:22`. Un client ne peut rien initier et les clients ne se voient pas. Ajoutez dans `group:techs` l'adresse de chaque technicien. Les `tests` intégrés doivent passer.
+3. **Poste technicien** : installez Tailscale et connectez-vous avec votre compte (aucun tag à poser : l'ACL repose sur l'identité). Un technicien supplémentaire = une invitation + une adresse dans `group:techs`.
 4. **Clés d'auth** : le broker les crée par l'API (OAuth client, droit *Auth Keys : write*, tag `tag:support-client`). À la main (mode direct) : *Settings → Keys → Generate auth key* avec **Reusable : OFF, Ephemeral : ON, Pre-approved : ON, Tags : `tag:support-client`, expiration ≈ 15 min**.
 
 ## 2. Clés SSH

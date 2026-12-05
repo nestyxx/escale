@@ -15,6 +15,7 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publi
 - Mode direct conservé : une clé Tailscale `tskey-auth-…` collée à la place du code.
 - `claude-side` : utilise le contrat JSON de Fixit 2.3.0 (`--json`, `--origine`, `catalogue.json`).
 ### Modifié
+- ACL Tailscale : les techniciens sont identifiés par leur compte (`group:techs`) au lieu du tag `tag:arobase-tech` : meilleur audit, aucun tag à poser sur les postes techniciens.
 - En simulation (`--dry-run`), un code à 6 chiffres n'est jamais échangé.
 
 ## [0.2.0] — 2026-12-05

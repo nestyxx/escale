@@ -2,35 +2,39 @@
 // À coller dans https://login.tailscale.com/admin/acls/file  (remplace la politique par défaut « tout autorisé »).
 // Principe : tout est interdit sauf ce qui est écrit ci-dessous.
 {
-	// Qui a le droit de poser chaque tag. Remplacez/complétez selon vos administrateurs.
+	// Techniciens autorisés (identités du fournisseur d'identité du tailnet). Ajoutez une adresse par technicien.
+	"groups": {
+		"group:techs": ["a.nest@arobase.alsace"],
+	},
+
+	// Qui a le droit de poser le tag des postes clients (le broker le pose via son OAuth client).
 	"tagOwners": {
-		"tag:arobase-tech":   ["autogroup:admin"],
-		"tag:support-client": ["autogroup:admin"], // l'admin qui génère les clés d'auth possède le tag
+		"tag:support-client": ["autogroup:admin"],
 	},
 
 	"acls": [
-		// Les postes techniciens joignent les postes clients sur SSH (port 22) UNIQUEMENT.
+		// Les techniciens joignent les postes clients sur SSH (port 22) UNIQUEMENT.
 		{
 			"action": "accept",
-			"src":    ["tag:arobase-tech"],
+			"src":    ["group:techs"],
 			"dst":    ["tag:support-client:22"],
 		},
 		// Aucune règle n'a « tag:support-client » comme source :
 		//  - un poste client ne peut initier AUCUNE connexion (les réponses aux connexions du technicien
 		//    passent car Tailscale est « stateful »),
-		//  - les postes clients ne se voient jamais entre eux (pas de règle client -> client).
+		//  - les postes clients ne se voient jamais entre eux.
 	],
 
 	// Tests exécutés par Tailscale à chaque modification : la politique est refusée si un test échoue.
 	"tests": [
 		{
-			"src":    "tag:arobase-tech",
+			"src":    "a.nest@arobase.alsace",
 			"accept": ["tag:support-client:22"],
 			"deny":   ["tag:support-client:3389", "tag:support-client:445", "tag:support-client:5985"],
 		},
 		{
 			"src":  "tag:support-client",
-			"deny": ["tag:arobase-tech:22", "tag:support-client:22", "tag:arobase-tech:443"],
+			"deny": ["tag:support-client:22", "a.nest@arobase.alsace:22"],
 		},
 	],
 }

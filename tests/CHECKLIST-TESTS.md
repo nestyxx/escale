@@ -1,6 +1,6 @@
 # Checklist de test de bout en bout (sur VM Hyper-V jetable Windows 11, avec point de contrôle)
 
-Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorized, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (`tag:arobase-tech`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
+Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorized, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (compte présent dans `group:techs`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
 
 ## 0. Avant
 - [ ] `cargo test` vert sur le poste de dev ; `escale.exe --dry-run --auth-key tskey-auth-x… --pubkey-file k.pub` (build debug) lu et compris.
