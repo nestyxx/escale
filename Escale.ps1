@@ -64,6 +64,8 @@ $Script:TsExe        = Join-Path ${env:ProgramFiles} 'Tailscale\tailscale.exe'
 $Script:SshdExe      = Join-Path $env:SystemRoot 'System32\OpenSSH\sshd.exe'
 $Script:TsMsiUrl     = 'https://pkgs.tailscale.com/stable/tailscale-setup-latest-{0}.msi'
 $Script:DefaultMax   = 120
+# Clé PUBLIQUE SSH intégrée à l'exe par build.ps1 (publique : pas un secret). Vide dans le dépôt.
+$Script:EmbeddedPublicKey = ''
 $Script:MutexName    = 'Global\EscaleLock'
 # SID pour être indépendant de la langue de Windows (Administrateurs / Administrators)
 $Script:SidSystem = '*S-1-5-18'
@@ -210,6 +212,7 @@ function Get-SessionCredentialsManual {
     if ($key -and $key -notmatch '^tskey-[A-Za-z0-9\-_]{10,}$') { throw "Ce code de session n'a pas le bon format." }
     $pubFile = if ($PublicKeyFile) { $PublicKeyFile } else { Get-ConfigValue $cfg 'PublicKeyFile' }
     $pubInl  = Get-ConfigValue $cfg 'PublicKey'
+    if (-not $pubInl -and -not $pubFile -and $Script:EmbeddedPublicKey) { $pubInl = $Script:EmbeddedPublicKey }
     $max = if ($MaxMinutes -gt 0) { $MaxMinutes } elseif (Get-ConfigValue $cfg 'MaxMinutes') { [int](Get-ConfigValue $cfg 'MaxMinutes') } else { $Script:DefaultMax }
     return [pscustomobject]@{
         AuthKey = $key; PublicKey = (Read-PublicKey -Path $pubFile -Inline $pubInl)

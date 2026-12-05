@@ -4,3 +4,4 @@ escale.config.json
 *.pem
 *.pfx
 Escale.exe
+dist/
