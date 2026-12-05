@@ -1,94 +1,126 @@
-# Escale — support à distance éphémère (version A, MVP de test)
+# Escale
 
-Le client lance **un seul script/exe**, donne son accord, et un accès **SSH temporaire** s'ouvre via **Tailscale** (aucun port à ouvrir chez le client). Un poste technicien (Claude Code) s'y connecte, lance des diagnostics (dont [Fixit](https://github.com/nestyxx/fixit)), puis **tout est nettoyé**.
+**Support à distance éphémère pour Windows 11.** Le client lance un seul exécutable, tape un code à 6 chiffres, et un technicien peut se connecter en **SSH** pendant une durée limitée, via **Tailscale**, **sans ouvrir aucun port** chez le client. À la fin (bouton, expiration, fermeture, plantage, redémarrage), **tout est désinstallé et nettoyé**.
 
+> **État : version 0.3.0, pré-version.** Le client est écrit et testé unitairement (`cargo test`, simulation `--dry-run`). Le **test réel de bout en bout n'est pas encore fait** et aucun exécutable n'est publié : la 1.0.0 viendra après validation. Voir le [journal des versions](CHANGELOG.md).
+
+Pensé pour travailler avec [Fixit](https://github.com/nestyxx/fixit) (diagnostic et réparation Windows 11) piloté par Claude Code, mais Escale ne dépend pas de Fixit : il ouvre un SSH, c'est tout.
+
+## Comment ça marche
 ```
-escale/
-├─ src-tauri/    appli Rust (Tauri 2) : Escale.exe, fenêtre fixe 380×300
-├─ ui/           interface (HTML/CSS/JS sans build)
-├─ tailscale-acl.hujson   politique ACL du tailnet
-├─ claude-side/  CLAUDE.md, Invoke-Fixit.ps1, diagnostics.md
-├─ tests/        Test-FixitSession.ps1, CHECKLIST-TESTS.md
-└─ legacy/       prototype PowerShell (référence ; plus maintenu)
+Technicien (Claude Code)            Broker HTTPS              Client (Escale.exe)
+  /support-code ───────────────►  crée une clé Tailscale
+                                   à usage unique + code
+  ◄────── code 482913 ───────────  (valable 15 min)
+  (dicte les 6 chiffres) ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─ ─►  tape 482913, clique « Autoriser »
+                                   ◄──── échange le code ────  (clé Tailscale + clé publique SSH)
+                                                              installe Tailscale + OpenSSH, ouvre 22
+  ssh support-pc-xxxx  ═════════ réseau privé Tailscale ═════►  « Session active » + nom du poste
+                                                              fin : tout est retiré
 ```
-**Escale.exe** est une petite appli Rust/Tauri, comme Fixit et MailBridge : un seul fichier, droits administrateur demandés au lancement, et une toute petite fenêtre non redimensionnable : le nom *Escale*, le champ « Code de session », puis, une fois la session active, le **nom du poste à donner au technicien** et le compte à rebours.
+Sans broker, le client peut coller directement une clé d'auth Tailscale (`tskey-auth-…`) à la place des 6 chiffres : voir [mode direct](#mode-direct-sans-broker).
 
+## Ce qui est installé / modifié sur le poste du client (et retiré à la fin)
+| Élément | Pendant la session | À la fin |
+|---|---|---|
+| Tailscale | installé si absent (MSI officiel, **signature Authenticode vérifiée**, repli `winget`) | désinstallé **seulement si Escale l'a installé** ; déconnecté (`logout`) dans tous les cas |
+| OpenSSH Server | installé si absent (`Add-WindowsCapability`) ; sshd durci | désinstallé seulement si Escale l'a installé ; sinon état d'origine restauré |
+| `sshd_config` | bloc balisé **en tête** : clé publique seule, mot de passe interdit, `AllowUsers`, `LogLevel INFO`, écoute **uniquement sur l'IP Tailscale** | bloc retiré (le reste du fichier est intact) |
+| Clé publique SSH | ajoutée à `C:\ProgramData\ssh\administrators_authorized_keys` (ACL SYSTEM + Administrateurs) | seule notre ligne est retirée ; fichier supprimé s'il est vide |
+| Pare-feu | règle « Escale SSH » : TCP 22 **depuis 100.64.0.0/10 uniquement** ; la règle OpenSSH par défaut (ouverte à tous) est **désactivée** | règle supprimée, règle d'origine réactivée si elle l'était |
+| Tâche planifiée `Escale-Cleanup` (SYSTEM) | filet de sécurité : nettoie à l'expiration et **au redémarrage**, même si Escale a été tué | supprimée |
+| `C:\ProgramData\Escale` (accès SYSTEM + Administrateurs) | état, copie de secours de l'exe, fichiers temporaires | tout supprimé **sauf `session.log`** |
 
-## Choix d'architecture (vérifiés)
-- **OpenSSH classique + clé publique**, pas Tailscale SSH : la doc Tailscale indique que Tailscale SSH ne sert, en serveur, que des machines **Linux et macOS open source** (page [Tailscale SSH](https://tailscale.com/kb/1193/tailscale-ssh), vérifiée le 2026-12-05). Windows reste donc sur OpenSSH Server.
-- sshd n'écoute **que sur l'adresse Tailscale** (`ListenAddress`), la règle OpenSSH par défaut (ouverte à tous) est **désactivée** pendant la session, et notre règle n'autorise que `100.64.0.0/10` : trois barrières.
-- Le dossier `C:\ProgramData\Escale` est verrouillé (SYSTEM + Administrateurs) : la tâche de secours tourne en SYSTEM, un dossier modifiable par un utilisateur serait une faille d'élévation de privilèges.
-- `credentials::get_session_credentials` (src-tauri/src/credentials.rs) isole l'origine des identifiants : `Manual` (A, fait), `Broker` (B, stub documenté dans le code).
+Journal : `C:\ProgramData\Escale\session.log` (horodaté, étapes, erreurs). **Jamais** de clé, de code ou de mot de passe dedans (filtre systématique + tests).
 
-## (a) Prérequis Tailscale, pas à pas
-1. **Tags & ACL** : console → *Access controls* → coller [`tailscale-acl.hujson`](tailscale-acl.hujson) (il remplace la politique par défaut « tout autorisé ») → les `tests` intégrés doivent passer. Ajustez `tagOwners` si d'autres admins génèrent des clés.
-2. **Poste(s) technicien** : installer Tailscale, puis le taguer `tag:arobase-tech` (console → machine → *Edit ACL tags*, ou `tailscale up --advertise-tags=tag:arobase-tech`). Activer **MagicDNS** (sinon utiliser l'adresse 100.x).
-3. **Clé d'auth par intervention** : *Settings → Keys → Generate auth key* avec :
-   - **Reusable : OFF** (usage unique) ; **Ephemeral : ON** ; **Pre-approved : ON** (utile si l'approbation d'appareils est activée) ;
-   - **Tags : `tag:support-client`** ; **Expiration : ~15 min** (le minimum utile, la clé n'est valable que pour l'enregistrement).
-   Copier la clé `tskey-auth-…` : elle ne s'affiche qu'une fois.
-4. **Clé SSH dédiée Arobase** (poste technicien) : `ssh-keygen -t ed25519 -f ~/.ssh/arobase_support -C "escale"` (mettre une passphrase + agent). Seul le `.pub` va chez le client.
-5. Copier `escale.config.json` à côté du script (exemple) :
-   ```json
-   { "PublicKey": "ssh-ed25519 AAAA… escale", "MaxMinutes": 120 }
-   ```
-   (ou passer `-PublicKeyFile arobase_support.pub`). Une clé **privée** est refusée par le script.
+## Ce dont vous avez besoin
+- **Un compte Tailscale** (création unique, par vous ; les clients n'en ont pas). Le plan gratuit permet de démarrer (limites à vérifier sur le site de Tailscale).
+- **Postes clients** : Windows 11, accès Internet, WebView2 (présent par défaut sous Windows 11). Droits administrateur (l'UAC est demandée).
+- **Poste technicien** : Tailscale, un client SSH (`ssh` de Windows 10/11 ou OpenSSH), Claude Code si vous pilotez par IA.
+- **Un broker** pour le code à 6 chiffres : voir [docs/broker.md](docs/broker.md) (workflow n8n de référence). Facultatif si vous utilisez le mode direct.
+- Pour compiler : Rust stable (MSVC). Pas de Node/npm.
 
-## (b) Mode d'emploi technicien
-1. Au téléphone : le client télécharge/lance l'exe , vous lui **donnez la clé Tailscale** (SMS/message sécurisé, elle expire en 15 min), il la colle et clique **Autoriser**.
-2. Il vous lit le **nom du poste** affiché (`support-<pc>-xxxx…ts.net`).
-3. `~/.ssh/config` du poste technicien :
-   ```
-   Host support-*
-       User <compte-du-client>          # le compte admin qui a lancé le script (affiché dans session.log)
-       IdentityFile ~/.ssh/arobase_support
-       IdentitiesOnly yes
-       StrictHostKeyChecking accept-new
-       UserKnownHostsFile ~/.ssh/known_hosts_support   # clés d'hôte jetables, séparées
-       ServerAliveInterval 30
-   ```
-   puis `ssh support-<pc>-xxxx`. Claude Code utilise simplement `ssh support-… "<commande>"` (Bash/PowerShell) ; copiez `claude-side/CLAUDE.md` comme `CLAUDE.md` du dossier de travail de l'intervention.
-4. Lancez `Invoke-Fixit.ps1` / `diagnostics.md` (voir `claude-side/`). Fin : le client clique **Terminer**, ou expiration (2 h par défaut). Vérifiez dans la console Tailscale que le nœud a disparu (éphémère ; sinon supprimez-le).
-5. Options : voir « Compiler Escale.exe ». Le compte SSH autorisé est **celui qui lance l'exe** (`--allow-user` pour en imposer un).
-   Compte Entra ID/domaine : format `AzureAD\nom` à valider (voir checklist) ou `-AllowUser`.
+## 1. Configurer Tailscale (une fois)
+1. Créez le compte et le tailnet ; activez **MagicDNS**.
+2. **ACL** : *Access controls* → collez [`tailscale-acl.hujson`](tailscale-acl.hujson). Elle **remplace la politique par défaut « tout autorisé »** et ne permet que `tag:arobase-tech` → `tag:support-client:22`. Un client ne peut rien initier et les clients ne se voient pas. Renommez les tags si vous voulez (cohérence avec le broker). Les `tests` intégrés doivent passer.
+3. **Poste technicien** : installez Tailscale et donnez-lui le tag `tag:arobase-tech` (console → machine → *Edit ACL tags*).
+4. **Clés d'auth** : le broker les crée par l'API (OAuth client, droit *Auth Keys : write*, tag `tag:support-client`). À la main (mode direct) : *Settings → Keys → Generate auth key* avec **Reusable : OFF, Ephemeral : ON, Pre-approved : ON, Tags : `tag:support-client`, expiration ≈ 15 min**.
 
-**Fixit en SSH** : Fixit est une application graphique, la session SSH n'a pas de bureau. `Invoke-Fixit` essaie `Start-Process -Wait -PassThru` (méthode *Direct*) puis, en repli, une **tâche planifiée à la demande en SYSTEM** (méthode *Task*). ⚠️ **Le comportement réel de `--silencieux` sans bureau n'a PAS encore été testé** (aucune VM disponible dans cette session) : lancer `tests/Test-FixitSession.ps1` dans une session SSH sur la VM et consigner le résultat dans la checklist. Fixit (signé depuis la 2.2.0) est téléchargé par la session SSH, avec son `catalogue.json`, hachage SHA-256 vérifié (GitHub publie le `digest` de la release).
-**Suggestion pour Fixit** : ajouter `--diagnostic --json` (sortie lisible par machine, sur stdout). En attendant on lit `C:\fixit-log.txt`.
+## 2. Clés SSH
+**Les postes clients ne génèrent aucune clé.** Seule la **clé publique** du technicien est posée chez le client, le temps de la session.
+- Mode manuel : `ssh-keygen -t ed25519 -f ~/.ssh/escale -C escale` (passphrase recommandée) ; le `.pub` est intégré à l'exe (`escale.pub` à la racine, ignoré par git, ou `ESCALE_PUBKEY_FILE`). La compilation refuse une clé privée.
+- Avec le broker : le skill génère une paire **jetable par session** ; la clé privée ne quitte pas le poste technicien et est supprimée après la session.
 
-## (c) Mode d'emploi client (3 lignes)
-1. Ouvrez **Escale** (double-clic) et acceptez la demande Windows (« Oui »).
-2. Collez le **code** donné par le technicien, puis cliquez **Autoriser**.
-3. Quand c'est fini (ou à tout moment), cliquez **Terminer maintenant** : votre poste est remis comme avant.
-
-## Compiler Escale.exe
-Prérequis (poste de build) : Rust stable (MSVC). Aucun npm.
+## 3. Compiler
 ```powershell
-# 1. Mettre votre clé PUBLIQUE SSH dans escale.pub à la racine (ignoré par git), ou pointer vers elle :
-$env:ESCALE_PUBKEY_FILE = "$HOME"+"\.ssh\escale.pub"
-# 2. Compiler
-cd src-tauri; cargo build --release        # -> src-tauri\target\release\escale.exe (≈ 3,5 Mo)
+$env:ESCALE_BROKER_URL = "https://votre-broker.example/escale"   # facultatif (code à 6 chiffres)
+$env:ESCALE_PUBKEY_FILE = "$HOME\.ssh\escale.pub"                # facultatif (mode direct)
+cd src-tauri
+cargo build --release          # -> target\release\escale.exe (≈ 3,5 Mo, droits admin demandés)
+cargo test                     # tests unitaires : ne modifient pas le système
 ```
-La clé publique est **intégrée dans l'exe** (une clé privée est refusée à la compilation) : le client n'a rien d'autre que ce fichier ; Escale installe/désinstalle lui-même Tailscale et OpenSSH (connexion Internet requise). `cargo test` lance les tests unitaires (aucun ne modifie le système).
+**Signature** : un exe non signé qui installe des services déclenche SmartScreen et les antivirus (faux positifs probables). Signez-le (Authenticode OV/EV ou Azure Trusted Signing) : `signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a escale.exe`, puis soumettez-le à Microsoft Defender, hébergez-le en HTTPS et publiez son SHA-256.
 
-Options en ligne de commande : `--dry-run` (affiche tout, ne modifie rien ; avec `--auth-key`) · `--cleanup` (nettoyage forcé, utilisé aussi par la tâche de secours) · `--max-minutes N` · `--pubkey-file F` · `--allow-user U`.
+## 4. Utiliser
+### Client (3 lignes)
+1. Ouvrez **Escale** et acceptez la demande Windows (« Oui »).
+2. Tapez le **code à 6 chiffres** donné par le technicien, puis cliquez **Autoriser**.
+3. Donnez au technicien le **nom du poste** affiché. Pour arrêter : **Terminer maintenant** (ou fermez la fenêtre).
 
-### Signature de code
-Un exe non signé qui installe des services déclenche SmartScreen/antivirus : **faux positifs probables**. Signer (certificat Authenticode OV/EV ou Azure Trusted Signing) :
-```powershell
-signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /a src-tauri\target\release\escale.exe
+### Technicien
+`~/.ssh/config` :
 ```
-Puis soumettre l'exe signé à Microsoft Defender (portail de soumission), l'héberger en HTTPS sur un domaine Arobase et publier son SHA-256.
+Host support-*
+    User <compte-qui-a-lancé-Escale>
+    IdentityFile ~/.ssh/escale
+    IdentitiesOnly yes
+    StrictHostKeyChecking accept-new
+    UserKnownHostsFile ~/.ssh/known_hosts_escale
+    ServerAliveInterval 30
+```
+Puis `ssh support-<pc>-xxxx`. Le compte autorisé est celui qui lance Escale (`--allow-user` pour en imposer un). Le dossier [`claude-side/`](claude-side/) contient le `CLAUDE.md` des sessions de diagnostic, la bibliothèque de commandes en lecture seule et `Invoke-Fixit.ps1` (télécharge Fixit avec vérification SHA-256 et le lance en `--json --origine=support`).
 
-## Sécurité — ce qui est garanti / ce qui ne l'est pas
-- Consentement explicite, durée limitée (défaut 2 h), journal sans secret, clé Tailscale passée par fichier temporaire (Tailscale ≥ 1.80, sinon en argument + avertissement), retour arrière si échec, nettoyage par tâche SYSTEM même après plantage/redémarrage.
-- Le nom du nœud est lisible par quiconque est dans le tailnet ; l'ACL empêche toute connexion entre clients.
-- **Limites** : la clé Tailscale est visible de qui peut lire l'écran/le presse-papiers du client pendant la saisie ; l'élévation UAC avec `-AuthKey` passe la clé en argument de processus (préférez la saisie dans la fenêtre) ; si l'exe est lancé depuis la copie de secours, le dossier `bin` peut rester après nettoyage (sans danger, verrouillé).
+### Mode direct (sans broker)
+Collez une clé `tskey-auth-…` à la place des 6 chiffres ; la clé publique SSH est celle intégrée à l'exe.
 
-## Hypothèses à valider en VM (non testées ici)
-`TS_NOLAUNCH` du MSI · `--auth-key=file:` · format `AllowUsers` pour comptes Entra · comportement Fixit sans bureau · suppression du nœud Tailscale au `logout` (clé éphémère) · `administrators_authorized_keys` honoré avec la config par défaut Windows.
+### Options en ligne de commande
+| Option | Effet |
+|---|---|
+| `--dry-run` | affiche tout ce qui serait fait, **ne modifie rien** (avec `--auth-key CODE`) ; un code à 6 chiffres n'est jamais échangé |
+| `--cleanup` | nettoyage complet forcé (utilisé aussi par la tâche de secours) |
+| `--max-minutes N` | durée maximale (5 à 480, défaut 120) |
+| `--broker-url U` | adresse du broker (sinon valeur de compilation) |
+| `--pubkey-file F` | clé publique SSH (sinon valeur de compilation) |
+| `--allow-user U` | compte autorisé en SSH |
 
-## (d) Feuille de route — version B (non implémentée)
-- **Broker n8n sur le NAS Synology** : endpoint HTTPS `POST /support/redeem` {code, host} → {authKey (générée via l'API Tailscale, one-off/éphémère/taguée), sshPublicKey, maxMinutes}. Codes à 6–8 caractères, usage unique, expiration courte, limitation d'essais, journal d'audit côté NAS, aucune clé en clair dans les logs n8n. Le script bascule avec `-Provider Broker` (stub déjà en place dans `Get-SessionCredentialsBroker`).
-- **Skill Claude Code `/support-code`** : crée la session (code + clé), l'affiche à Alexandre, prépare `~/.ssh/config` et ouvre la session de diagnostic.
-- **Page de téléchargement** : exe signé, SHA-256, instructions en 3 lignes, code à saisir.
-- **Évolutions** : clé publique SSH **par session** (éphémère), révocation immédiate du nœud via l'API, notification de fin de session, Fixit `--json`.
+## Sécurité
+Consentement explicite (rien ne démarre sans clic), durée limitée, clé publique SSH uniquement, trois barrières réseau (écoute sur l'IP Tailscale, règle de pare-feu 100.64.0.0/10, ACL du tailnet), clé Tailscale à usage unique et éphémère passée par fichier temporaire (Tailscale ≥ 1.80), retour arrière si une étape échoue, nettoyage par tâche SYSTEM même après plantage ou redémarrage, dossier de travail verrouillé. Détails et limites : [SECURITY.md](SECURITY.md).
+
+## Dépannage
+| Symptôme | Piste |
+|---|---|
+| « Code inconnu ou expiré » | les codes durent 15 min et ne servent qu'une fois : en redemander un |
+| « Tailscale est déjà connecté à un autre réseau » | Escale refuse pour ne pas déconnecter le client de son propre tailnet |
+| SmartScreen / antivirus bloque l'exe | exe non signé : le signer (voir §3) |
+| `ssh` refuse la clé | vérifier le compte (`User`), la clé, et `C:\ProgramData\Escale\session.log` côté client |
+| Il reste quelque chose après la session | `Escale.exe --cleanup` (idempotent) puis lire `session.log` |
+
+## Limites connues (pré-version)
+- Pas encore testé en réel ; hypothèses à valider : option `TS_NOLAUNCH` du MSI, `--auth-key=file:`, format `AllowUsers` des comptes Entra ID/domaine, comportement de Fixit sans bureau (session SSH), suppression du nœud Tailscale au `logout`.
+- Si Escale est lancé depuis sa copie de secours, un dossier peut subsister (sans danger, verrouillé).
+- Windows 11 uniquement.
+
+## Feuille de route
+- **0.3.0** : code à 6 chiffres + broker (en cours).
+- **0.4.0** : skill Claude Code `/support-code` (paire SSH jetable par session, ouverture de la session de diagnostic).
+- **1.0.0** : validation en conditions réelles, release publique signée avec SHA-256.
+- Ensuite : révocation immédiate du nœud via l'API, notification de fin de session.
+
+## Organisation du dépôt
+```
+src-tauri/   application Rust (Tauri 2)        ui/       interface HTML/CSS/JS sans build
+docs/        broker.md …                        claude-side/  CLAUDE.md, diagnostics.md, Invoke-Fixit.ps1
+tests/       CHECKLIST-TESTS.md (test réel)     legacy/   prototype PowerShell 0.1.0 (référence)
+tailscale-acl.hujson   politique ACL
+```
+La documentation est maintenue à chaque version (README, CHANGELOG, wiki).

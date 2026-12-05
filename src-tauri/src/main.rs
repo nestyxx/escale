@@ -14,6 +14,7 @@ extern "system" { fn AttachConsole(pid: u32) -> i32; }
 
 struct Shared {
     cfg: Config,
+    broker: String,
     active: Mutex<Option<session::State>>,
 }
 type Sh = Arc<Shared>;
@@ -28,7 +29,7 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
     let shared = sh.inner().clone();
     let app2 = app.clone();
     let st = tauri::async_runtime::spawn_blocking(move || {
-        let c = credentials::get_session_credentials(credentials::Provider::Manual, &shared.cfg, &code)?;
+        let c = credentials::get_session_credentials(&shared.cfg, &shared.broker, &code)?;
         session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
     }).await.map_err(|e| e.to_string())??;
     let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms };
@@ -76,7 +77,7 @@ fn main() {
     let cli = has("--cleanup") || has("--dry-run") || has("--help");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
-        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--auth-key K (avec --dry-run)]");
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
         return;
     }
     util::set_dry(has("--dry-run"));
@@ -91,10 +92,17 @@ fn main() {
         allow_user: arg_value(&args, "--allow-user"),
     };
 
+    let broker = arg_value(&args, "--broker-url").unwrap_or_else(|| env!("ESCALE_BROKER_URL").to_string());
     if has("--cleanup") { util::info("Nettoyage demandé (--cleanup)."); session::cleanup(); return; }
     if has("--dry-run") {
         let key = arg_value(&args, "--auth-key").unwrap_or_default();
-        let c = match credentials::get_session_credentials(credentials::Provider::Manual, &cfg, &key) { Ok(c) => c, Err(e) => { eprintln!("ERREUR : {e}"); return; } };
+        // Simulation : un code à 6 chiffres n'est JAMAIS échangé (le broker le consommerait).
+        let c = if credentials::provider_for(&key) == Ok(credentials::Provider::Broker) {
+            util::log("DRYRUN", "[SIMULATION] Échanger le code à 6 chiffres auprès du broker (clé Tailscale + clé publique SSH + durée)");
+            credentials::Credentials { auth_key: String::new(), cfg: session::Config { pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsimulationsimulation".into(), max_minutes: cfg.max_minutes, allow_user: cfg.allow_user.clone() } }
+        } else {
+            match credentials::get_session_credentials(&cfg, &broker, &key) { Ok(c) => c, Err(e) => { eprintln!("ERREUR : {e}"); return; } }
+        };
         match session::start(&c.cfg, &c.auth_key, &|m| println!("… {m}")) {
             Ok(_) => { session::cleanup(); }
             Err(e) => eprintln!("ERREUR : {e}"),
@@ -102,7 +110,7 @@ fn main() {
         return;
     }
 
-    let shared: Sh = Arc::new(Shared { cfg, active: Mutex::new(None) });
+    let shared: Sh = Arc::new(Shared { cfg, broker, active: Mutex::new(None) });
     tauri::Builder::default()
         .manage(shared)
         .invoke_handler(tauri::generate_handler![start_session, end_session, quit])

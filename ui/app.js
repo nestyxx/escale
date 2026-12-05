@@ -22,7 +22,7 @@ listen("ended", (e) => ended(e.payload));
 $("go").addEventListener("click", async () => {
   $("err").hidden = true;
   const code = $("code").value.trim();
-  if (!code) { $("err").textContent = "Saisissez le code donné par le technicien."; $("err").hidden = false; return; }
+  if (!code) { $("err").textContent = "Saisissez le code à 6 chiffres."; $("err").hidden = false; return; }
   show("v-wait");
   try {
     const info = await invoke("start_session", { code });

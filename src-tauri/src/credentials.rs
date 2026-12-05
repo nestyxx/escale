@@ -1,43 +1,89 @@
 //! Origine des identifiants de session : SEUL point d'entrée pour obtenir clé Tailscale + clé publique SSH + durée.
-//!  - Manual (version A, implémenté) : clé collée par le client, clé publique intégrée à l'exe (ou --pubkey-file).
-//!  - Broker (version B, STUB volontaire, non implémenté).
-use crate::{session::Config, sshcfg};
+//!  - Broker (par défaut) : le client tape un code à 6 chiffres ; Escale l'échange auprès du broker (voir docs/broker.md).
+//!  - Direct : le client colle une clé d'auth Tailscale (tskey-…) ; la clé publique SSH vient de l'exe (ou --pubkey-file).
+//!    Mode utile sans broker (auto-hébergement minimal, tests).
+use crate::{session::Config, sshcfg, util::ps};
+use serde_json::Value;
 
-#[allow(dead_code)]
-pub enum Provider { Manual, Broker }
+#[derive(Debug, PartialEq)]
+pub enum Provider { Broker, Direct }
 
 #[derive(Debug)]
 pub struct Credentials { pub auth_key: String, pub cfg: Config }
 
-pub fn get_session_credentials(provider: Provider, base: &Config, code: &str) -> Result<Credentials, String> {
-    match provider {
-        Provider::Manual => {
-            let code = code.trim();
-            if !code.is_empty() && !sshcfg::valid_authkey(code) { return Err("Ce code de session n'a pas le bon format.".into()); }
-            Ok(Credentials {
-                auth_key: code.to_string(),
-                cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone() },
-            })
+/// 6 chiffres → broker ; « tskey-… » → direct.
+pub fn provider_for(code: &str) -> Result<Provider, String> {
+    let c = code.trim();
+    if c.len() == 6 && c.chars().all(|x| x.is_ascii_digit()) { Ok(Provider::Broker) }
+    else if c.starts_with("tskey-") { Ok(Provider::Direct) }
+    else { Err("Le code doit comporter 6 chiffres.".into()) }
+}
+
+pub fn get_session_credentials(base: &Config, broker_url: &str, code: &str) -> Result<Credentials, String> {
+    let code = code.trim();
+    match provider_for(code)? {
+        Provider::Direct => {
+            if !sshcfg::valid_authkey(code) { return Err("Ce code de session n'a pas le bon format.".into()); }
+            Ok(Credentials { auth_key: code.into(), cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone() } })
         }
-        Provider::Broker => broker(code),
+        Provider::Broker => {
+            if broker_url.is_empty() { return Err("Ce Escale n'est pas configuré pour un code à 6 chiffres (adresse du broker absente).".into()); }
+            redeem(base, broker_url, code)
+        }
     }
 }
 
-/// VERSION B — contrat prévu (non implémenté) :
-///   POST https://<broker-arobase>/support/redeem   corps JSON { "code": "<6-8 caractères>", "host": "<nom du PC>" }
-///   200 → { "authKey": "tskey-auth-…" (usage unique, éphémère, tag:support-client),
-///           "sshPublicKey": "ssh-ed25519 …" (pour CETTE session), "maxMinutes": 120 }
-///   404 code inconnu/expiré · 409 déjà utilisé · 429 trop d'essais.
-/// Exigences : HTTPS seul, code à usage unique et courte durée, seul le nom du PC est envoyé, la réponse n'est jamais journalisée.
-fn broker(_code: &str) -> Result<Credentials, String> {
-    Err("Fournisseur « Broker » non implémenté (version B).".into())
+fn pc_name() -> String {
+    std::env::var("COMPUTERNAME").unwrap_or_else(|_| "pc".into()).chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(30).collect()
+}
+
+fn redeem(base: &Config, broker_url: &str, code: &str) -> Result<Credentials, String> {
+    if !broker_url.starts_with("https://") { return Err("L'adresse du broker doit être en HTTPS.".into()); }
+    if broker_url.contains('\'') || broker_url.contains('`') || broker_url.contains('$') { return Err("Adresse du broker invalide.".into()); }
+    let url = format!("{}/redeem", broker_url.trim_end_matches('/'));
+    let body = serde_json::json!({ "code": code, "host": pc_name() }).to_string(); // code = 6 chiffres, host = [a-z0-9-] : sans guillemet
+    let out = ps(&format!(
+        "try {{ $r = Invoke-RestMethod -Uri '{url}' -Method Post -ContentType 'application/json' -Body '{body}' -TimeoutSec 20; $r | ConvertTo-Json -Compress }} \
+         catch {{ $c = 0; if($_.Exception.Response){{ $c = [int]$_.Exception.Response.StatusCode }}; throw \"HTTP $c\" }}"
+    )).map_err(|e| {
+        if e.contains("HTTP 404") { "Code inconnu ou expiré. Redemandez un code au technicien.".to_string() }
+        else if e.contains("HTTP 409") { "Ce code a déjà été utilisé. Redemandez un code au technicien.".to_string() }
+        else if e.contains("HTTP 429") { "Trop d'essais. Patientez quelques minutes.".to_string() }
+        else if e.contains("HTTP 0") || e.contains("Unable") || e.contains("connect") { "Impossible de joindre le serveur Arobase. Vérifiez la connexion Internet.".to_string() }
+        else { format!("Le serveur a refusé le code ({e}).") }
+    })?;
+    parse_redeem(base, &out)
+}
+
+/// Réponse du broker : { "authKey": "tskey-…", "sshPublicKey": "ssh-ed25519 …", "maxMinutes": 120 }
+pub fn parse_redeem(base: &Config, json: &str) -> Result<Credentials, String> {
+    let v: Value = serde_json::from_str(json).map_err(|_| "Réponse du serveur illisible.".to_string())?;
+    let key = v["authKey"].as_str().unwrap_or("");
+    if !sshcfg::valid_authkey(key) { return Err("Le serveur a renvoyé une clé de session invalide.".into()); }
+    let pubkey = sshcfg::validate_pubkey(v["sshPublicKey"].as_str().unwrap_or("")).map_err(|e| format!("Clé SSH du serveur invalide : {e}"))?;
+    let max = v["maxMinutes"].as_u64().map(|m| m.clamp(5, 480) as u32).unwrap_or(base.max_minutes);
+    Ok(Credentials { auth_key: key.into(), cfg: Config { pubkey, max_minutes: max, allow_user: base.allow_user.clone() } })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn base() -> Config { Config { pubkey: String::new(), max_minutes: 120, allow_user: None } }
-    #[test] fn manual_refuse_cle_mal_formee() { assert!(get_session_credentials(Provider::Manual, &base(), "nope").is_err()); }
-    #[test] fn manual_accepte_cle_valide() { assert_eq!(get_session_credentials(Provider::Manual, &base(), " tskey-auth-kABCDEF123456-XYZ ").unwrap().auth_key, "tskey-auth-kABCDEF123456-XYZ"); }
-    #[test] fn broker_est_un_stub() { assert!(get_session_credentials(Provider::Broker, &base(), "ABC123").unwrap_err().contains("non implémenté")); }
+    #[test] fn aiguillage_selon_le_code() {
+        assert_eq!(provider_for("123456").unwrap(), Provider::Broker);
+        assert_eq!(provider_for(" tskey-auth-abc ").unwrap(), Provider::Direct);
+        assert!(provider_for("12345").is_err() && provider_for("12345a").is_err() && provider_for("").is_err());
+    }
+    #[test] fn direct_refuse_cle_mal_formee() { assert!(get_session_credentials(&base(), "", "tskey-x").is_err()); }
+    #[test] fn broker_sans_adresse() { assert!(get_session_credentials(&base(), "", "123456").unwrap_err().contains("broker")); }
+    #[test] fn broker_http_refuse() { assert!(get_session_credentials(&base(), "http://x.test", "123456").unwrap_err().contains("HTTPS")); }
+    #[test] fn reponse_valide() {
+        let c = parse_redeem(&base(), r#"{"authKey":"tskey-auth-kABCDEF123456-XYZ","sshPublicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLE x","maxMinutes":999}"#).unwrap();
+        assert_eq!(c.cfg.max_minutes, 480); assert!(c.cfg.pubkey.starts_with("ssh-ed25519 "));
+    }
+    #[test] fn reponse_invalide() {
+        assert!(parse_redeem(&base(), "pas du json").is_err());
+        assert!(parse_redeem(&base(), r#"{"authKey":"x","sshPublicKey":"y"}"#).is_err());
+        assert!(parse_redeem(&base(), r#"{"authKey":"tskey-auth-kABCDEF123456-XYZ","sshPublicKey":"-----BEGIN OPENSSH PRIVATE KEY-----"}"#).is_err());
+    }
 }

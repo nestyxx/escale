@@ -12,8 +12,8 @@
 
   <section id="v-form">
     <p class="intro">Un technicien Arobase va se connecter à votre poste pour un diagnostic. Vous pouvez arrêter à tout moment.</p>
-    <label for="code">Code de session</label>
-    <input id="code" type="password" autocomplete="off" spellcheck="false">
+    <label for="code">Code à 6 chiffres donné par le technicien</label>
+    <input id="code" class="code" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="••••••">
     <p id="err" class="err" hidden></p>
     <button id="go" class="primary">Autoriser</button>
   </section>

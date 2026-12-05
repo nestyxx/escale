@@ -1,4 +1,4 @@
-// Politique ACL du tailnet Escale (version A).
+// Politique ACL du tailnet Escale.
 // À coller dans https://login.tailscale.com/admin/acls/file  (remplace la politique par défaut « tout autorisé »).
 // Principe : tout est interdit sauf ce qui est écrit ci-dessous.
 {

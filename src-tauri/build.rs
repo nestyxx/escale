@@ -19,6 +19,9 @@ fn main() {
     if key.contains("PRIVATE KEY") {
         panic!("{} contient une clé PRIVÉE : refusé. Fournissez la clé publique (.pub).", path.display());
     }
+    // Adresse du broker (code à 6 chiffres) : ESCALE_BROKER_URL au moment de la compilation (https://…/escale).
+    println!("cargo:rerun-if-env-changed=ESCALE_BROKER_URL");
+    println!("cargo:rustc-env=ESCALE_BROKER_URL={}", env::var("ESCALE_BROKER_URL").unwrap_or_default());
     let first = key.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
     println!("cargo:rustc-env=ESCALE_PUBKEY={}", first);
 

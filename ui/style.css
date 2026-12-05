@@ -20,3 +20,5 @@ button:disabled { opacity:.5; cursor:default; }
 .bar { height:4px; background:var(--bd); border-radius:2px; overflow:hidden; margin-top:8px; }
 .bar i { display:block; height:100%; width:35%; background:var(--acc); animation:slide 1.2s infinite ease-in-out; }
 @keyframes slide { 0% { margin-left:-35%; } 100% { margin-left:100%; } }
+
+.code { font:600 24px Consolas, monospace; letter-spacing:.35em; text-align:center; padding:10px; }
