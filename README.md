@@ -127,3 +127,7 @@ tests/       CHECKLIST-TESTS.md (test réel)     legacy/   prototype PowerShell 
 tailscale-acl.example.hujson   modèle de politique ACL
 ```
 La documentation est maintenue à chaque version (README, CHANGELOG, wiki).
+
+## Choix de conception
+
+Pourquoi Tailscale, pourquoi un dépôt public, lien avec Fixit : voir [docs/decisions.md](docs/decisions.md).
