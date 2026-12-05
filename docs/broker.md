@@ -21,13 +21,18 @@ La clé publique est celle de la session (paire jetable créée par le skill, la
 
 Réponse `200` : `{ "code": "482913", "expiresInSeconds": 900 }`
 
-Actions du broker : crée via l'API Tailscale une clé d'auth **à usage unique, éphémère, pré-approuvée, avec le tag `tag:support-client`, expirant en 15 min** ; génère un code aléatoire à 6 chiffres (CSPRNG) non déjà actif ; stocke `{code, authKey, sshPublicKey, maxMinutes, expiresAt, tries:0}`.
+Actions du broker : génère un code aléatoire à 6 chiffres (CSPRNG) non déjà actif ; stocke `{code, sshPublicKey, maxMinutes, expiresAt}` pendant 15 min. **Aucune clé Tailscale n'est stockée** : elle est créée à l'échange, au dernier moment.
 
 ### `POST /redeem` (client, anonyme)
-Corps : `{ "code": "482913", "host": "DESKTOP-ABC123" }` (`host` : nom du PC, `[A-Za-z0-9-]`, informatif, pour l'audit).
+Corps : `{ "code": "482913", "host": "DESKTOP-ABC123", "user": "AzureAD\Jean" }` (`host` : nom du PC, `[A-Za-z0-9-]`, pour l'audit ; `user` : compte Windows qui lance Escale, caractères filtrés, pour que le technicien sache sous quel compte se connecter).
 
 Réponse `200` : `{ "authKey": "tskey-auth-…", "sshPublicKey": "ssh-ed25519 AAAA…", "maxMinutes": 120 }`
-Le code est **supprimé dès l'échange** (usage unique).
+Le code est **supprimé dès l'échange** (usage unique). Au même moment, le broker crée via l'API Tailscale une clé d'auth **à usage unique, éphémère, pré-approuvée, avec le tag `tag:support-client`, valable 5 min**, et la renvoie.
+
+Le poste du client s'appelle sur le tailnet **`escale-<code>`** : le technicien, qui connaît le code, n'a rien d'autre à demander au client.
+
+### `POST /status` (technicien, authentifié)
+Corps : `{ "code": "482913" }`. Réponse : `{ "state": "waiting" }` (code créé, pas encore utilisé), `{ "state": "connected", "user": "AzureAD\Jean", "computer": "escale-482913" }` ou `{ "state": "unknown" }`. Sert au skill à attendre la validation du client et à connaître le compte SSH.
 
 | Code | Sens | Message affiché au client |
 |---|---|---|
@@ -42,7 +47,7 @@ Le code est **supprimé dès l'échange** (usage unique).
 - L'ACL Tailscale (`tailscale-acl.hujson`) reste la barrière principale : même une clé interceptée ne donne que le tag `tag:support-client`, qui ne peut rien initier.
 
 ## Implémentation de référence : n8n
-Deux workflows à webhook (`create`, `redeem`), un *Data Table* `escale_codes` (code, authKey chiffrée au repos si possible, sshPublicKey, expiresAt, tries) et un nettoyage planifié des codes expirés. Création de la clé d'auth : `POST https://api.tailscale.com/api/v2/tailnet/-/keys` avec un jeton OAuth (client credentials), capacités `devices.create` : `reusable:false`, `ephemeral:true`, `preauthorized:true`, `tags:["tag:support-client"]`, `expirySeconds:900`.
+Un seul workflow n8n (« Escale - Broker (code à 6 chiffres) ») avec trois webhooks (`create` et `status` : authentification par en-tête ; `redeem` : anonyme) et des nœuds *Code* qui gardent l'état (codes, essais par IP, audit des 200 derniers échanges, sessions) dans les *static data* du workflow (le workflow doit être **publié** pour que l'état persiste). Identifiants à créer dans n8n : « Escale - jeton technicien » (Header Auth : `Authorization: Bearer <jeton>`) et « Escale - Tailscale OAuth » (OAuth2 API, grant *Client Credentials*, URL du jeton `https://api.tailscale.com/api/v2/oauth/token`, envoi des identifiants dans le corps). Création de la clé d'auth, au moment de l'échange : `POST https://api.tailscale.com/api/v2/tailnet/-/keys` avec un jeton OAuth (client credentials), capacités `devices.create` : `reusable:false`, `ephemeral:true`, `preauthorized:true`, `tags:["tag:support-client"]`, `expirySeconds:300`.
 Exposer uniquement ces deux chemins (reverse proxy) ; ne pas exposer le reste de l'instance.
 
 ## Configurer Escale

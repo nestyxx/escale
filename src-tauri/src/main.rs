@@ -20,7 +20,7 @@ struct Shared {
 type Sh = Arc<Shared>;
 
 #[derive(Serialize)]
-struct Info { name: String, ip: String, ends_at_ms: i64 }
+struct Info { name: String, ip: String, ends_at_ms: i64, code: String }
 
 fn emit(app: &tauri::AppHandle, ev: &str, msg: &str) { let _ = app.emit(ev, msg.to_string()); }
 
@@ -32,7 +32,8 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
         let c = credentials::get_session_credentials(&shared.cfg, &shared.broker, &code)?;
         session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
     }).await.map_err(|e| e.to_string())??;
-    let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms };
+    let short = st.ts_hostname.strip_prefix("escale-").unwrap_or("").to_string();
+    let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms, code: short };
     *sh.active.lock().unwrap() = Some(st);
     // Surveillance : expiration, ou nettoyage fait par la tâche de secours
     let shared = sh.inner().clone();
@@ -77,7 +78,7 @@ fn main() {
     let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
-        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--headless --auth-key-file F] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--host NOM] [--headless --auth-key-file F] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
         return;
     }
     util::set_dry(has("--dry-run"));
@@ -90,6 +91,7 @@ fn main() {
         pubkey,
         max_minutes: arg_value(&args, "--max-minutes").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_MAX),
         allow_user: arg_value(&args, "--allow-user"),
+        host: arg_value(&args, "--host"),
     };
 
     let broker = arg_value(&args, "--broker-url").unwrap_or_else(|| env!("ESCALE_BROKER_URL").to_string());
@@ -99,7 +101,7 @@ fn main() {
         // Simulation : un code à 6 chiffres n'est JAMAIS échangé (le broker le consommerait).
         let c = if credentials::provider_for(&key) == Ok(credentials::Provider::Broker) {
             util::log("DRYRUN", "[SIMULATION] Échanger le code à 6 chiffres auprès du broker (clé Tailscale + clé publique SSH + durée)");
-            credentials::Credentials { auth_key: String::new(), cfg: session::Config { pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsimulationsimulation".into(), max_minutes: cfg.max_minutes, allow_user: cfg.allow_user.clone() } }
+            credentials::Credentials { auth_key: String::new(), cfg: session::Config { pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsimulationsimulation".into(), max_minutes: cfg.max_minutes, allow_user: cfg.allow_user.clone(), host: None } }
         } else {
             match credentials::get_session_credentials(&cfg, &broker, &key) { Ok(c) => c, Err(e) => { eprintln!("ERREUR : {e}"); return; } }
         };

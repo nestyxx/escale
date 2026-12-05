@@ -24,13 +24,25 @@ pub fn get_session_credentials(base: &Config, broker_url: &str, code: &str) -> R
     match provider_for(code)? {
         Provider::Direct => {
             if !sshcfg::valid_authkey(code) { return Err("Ce code de session n'a pas le bon format.".into()); }
-            Ok(Credentials { auth_key: code.into(), cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone() } })
+            Ok(Credentials { auth_key: code.into(), cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone(), host: None } })
         }
         Provider::Broker => {
             if broker_url.is_empty() { return Err("Ce Escale n'est pas configuré pour un code à 6 chiffres (adresse du broker absente).".into()); }
-            redeem(base, broker_url, code)
+            let mut c = redeem(base, broker_url, code)?;
+            // Le technicien connaît le code : le poste s'appelle donc escale-<code> (rien d'autre à communiquer).
+            c.cfg.host = Some(format!("escale-{code}"));
+            Ok(c)
         }
     }
+}
+
+/// Compte Windows qui lance Escale, sous la forme de la connexion SSH : `nom` (compte local) ou `DOMAINE\nom`.
+fn account_name() -> String {
+    let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let dom = std::env::var("USERDOMAIN").unwrap_or_default();
+    let usr = std::env::var("USERNAME").unwrap_or_default();
+    let full = if dom.is_empty() || dom.eq_ignore_ascii_case(&pc) { usr } else { format!("{dom}\\{usr}") };
+    full.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '\\' | ' ' | '@' | '-')).take(80).collect()
 }
 
 fn pc_name() -> String {
@@ -41,7 +53,8 @@ fn redeem(base: &Config, broker_url: &str, code: &str) -> Result<Credentials, St
     if !broker_url.starts_with("https://") { return Err("L'adresse du broker doit être en HTTPS.".into()); }
     if broker_url.contains('\'') || broker_url.contains('`') || broker_url.contains('$') { return Err("Adresse du broker invalide.".into()); }
     let url = format!("{}/redeem", broker_url.trim_end_matches('/'));
-    let body = serde_json::json!({ "code": code, "host": pc_name() }).to_string(); // code = 6 chiffres, host = [a-z0-9-] : sans guillemet
+    // code = 6 chiffres ; host = [A-Za-z0-9-] ; user = compte Windows (caractères filtrés) : aucun guillemet possible dans le corps.
+    let body = serde_json::json!({ "code": code, "host": pc_name(), "user": account_name() }).to_string();
     let out = ps(&format!(
         "try {{ $r = Invoke-RestMethod -Uri '{url}' -Method Post -ContentType 'application/json' -Body '{body}' -TimeoutSec 20; $r | ConvertTo-Json -Compress }} \
          catch {{ $c = 0; if($_.Exception.Response){{ $c = [int]$_.Exception.Response.StatusCode }}; throw \"HTTP $c\" }}"
@@ -62,13 +75,13 @@ pub fn parse_redeem(base: &Config, json: &str) -> Result<Credentials, String> {
     if !sshcfg::valid_authkey(key) { return Err("Le serveur a renvoyé une clé de session invalide.".into()); }
     let pubkey = sshcfg::validate_pubkey(v["sshPublicKey"].as_str().unwrap_or("")).map_err(|e| format!("Clé SSH du serveur invalide : {e}"))?;
     let max = v["maxMinutes"].as_u64().map(|m| m.clamp(5, 480) as u32).unwrap_or(base.max_minutes);
-    Ok(Credentials { auth_key: key.into(), cfg: Config { pubkey, max_minutes: max, allow_user: base.allow_user.clone() } })
+    Ok(Credentials { auth_key: key.into(), cfg: Config { pubkey, max_minutes: max, allow_user: base.allow_user.clone(), host: None } })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn base() -> Config { Config { pubkey: String::new(), max_minutes: 120, allow_user: None } }
+    fn base() -> Config { Config { pubkey: String::new(), max_minutes: 120, allow_user: None, host: None } }
     #[test] fn aiguillage_selon_le_code() {
         assert_eq!(provider_for("123456").unwrap(), Provider::Broker);
         assert_eq!(provider_for(" tskey-auth-abc ").unwrap(), Provider::Direct);

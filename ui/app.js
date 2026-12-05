@@ -27,7 +27,12 @@ $("go").addEventListener("click", async () => {
   try {
     const info = await invoke("start_session", { code });
     $("code").value = "";
-    $("name").textContent = info.name;
+    if (info.code) {            // code à 6 chiffres : le technicien le connaît déjà, rien à lui dicter
+      $("live-code").textContent = "Code de session : " + info.code; $("live-code").hidden = false; $("name").hidden = true;
+    } else {                    // clé directe (tests) : afficher le nom du poste
+      $("live-intro").textContent = "Session active. Donnez ce nom au technicien :";
+      $("name").textContent = info.name; $("name").hidden = false; $("live-code").hidden = true;
+    }
     endsAt = info.ends_at_ms;
     tick(); timer = setInterval(tick, 1000);
     show("v-live");

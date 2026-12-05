@@ -1,0 +1,74 @@
+<#
+ Côté TECHNICIEN d'Escale : crée un code à 6 chiffres, attend la connexion du client, ouvre le SSH, nettoie.
+ Configuration (hors dépôt) : ~/.arobase-escale/config.json  {"brokerUrl":"https://…/webhook/escale","token":"<jeton technicien>"}
+ Fonctions :
+   New-EscaleSession   -> crée une paire SSH jetable + un code (valable 15 min) ; renvoie @{Code; Key; Host}
+   Wait-EscaleSession  -> attend que le poste « escale-<code> » réponde en SSH (jusqu'à 10 min)
+   Invoke-EscaleRemote -> exécute une commande PowerShell sur le poste client (encodée, sortie nettoyée)
+   Remove-EscaleSession-> supprime la clé jetable locale (le poste client se nettoie lui-même)
+#>
+$script:ConfDir = Join-Path $env:USERPROFILE ".arobase-escale"
+
+function Get-EscaleConfig {
+  $f = Join-Path $script:ConfDir "config.json"
+  if (-not (Test-Path $f)) { throw "Configuration absente : $f (brokerUrl + token). Voir README du dépôt escale." }
+  Get-Content $f -Raw | ConvertFrom-Json
+}
+
+function New-EscaleSession {
+  param([int]$MaxMinutes = 120)
+  $c = Get-EscaleConfig
+  $dir = Join-Path $script:ConfDir "sessions"; New-Item -ItemType Directory -Force $dir | Out-Null
+  $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
+  $key = Join-Path $dir "k-$id"
+  & ssh-keygen.exe -q -t ed25519 -N '""' -C "escale-$id" -f $key | Out-Null
+  $pub = (Get-Content "$key.pub" -Raw).Trim()
+  $body = @{ sshPublicKey = $pub; maxMinutes = $MaxMinutes } | ConvertTo-Json -Compress
+  $r = Invoke-RestMethod -Uri ($c.brokerUrl.TrimEnd('/') + '/create') -Method Post -ContentType 'application/json' `
+        -Headers @{ Authorization = "Bearer $($c.token)" } -Body $body -TimeoutSec 20
+  [pscustomobject]@{ Code = $r.code; Key = $key; Host = "escale-$($r.code)"; ExpireSecondes = $r.expiresInSeconds }
+}
+
+function Invoke-EscaleSsh {
+  param($Session, [string]$Remote)
+  $known = Join-Path $script:ConfDir "known_hosts"
+  & ssh.exe -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 `
+     -o "UserKnownHostsFile=$known" -o StrictHostKeyChecking=accept-new -l $Session.User $Session.Host $Remote 2>&1
+}
+
+function Wait-EscaleSession {
+  # Attend que le client ait validé (broker /status), mémorise le compte Windows, puis attend que le SSH réponde.
+  param($Session, [int]$TimeoutMin = 10)
+  $c = Get-EscaleConfig
+  $fin = (Get-Date).AddMinutes($TimeoutMin)
+  $user = $null
+  while ((Get-Date) -lt $fin) {
+    try {
+      $st = Invoke-RestMethod -Uri ($c.brokerUrl.TrimEnd('/') + '/status') -Method Post -ContentType 'application/json' `
+              -Headers @{ Authorization = "Bearer $($c.token)" } -Body (@{ code = $Session.Code } | ConvertTo-Json -Compress) -TimeoutSec 15
+    } catch { $st = $null }
+    if ($st -and $st.state -eq 'connected' -and $st.user) { $user = $st.user; break }
+    if ($st -and $st.state -eq 'unknown') { throw "Code inconnu ou expiré : en recréer un." }
+    Start-Sleep -Seconds 4
+  }
+  if (-not $user) { throw "Le client n'a pas validé le code à temps." }
+  $Session | Add-Member -NotePropertyName User -NotePropertyValue $user -Force
+  while ((Get-Date) -lt $fin) {
+    $o = Invoke-EscaleSsh $Session 'hostname'
+    if ($LASTEXITCODE -eq 0) { return ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }) -join "`n" }
+    Start-Sleep -Seconds 4
+  }
+  throw "Le poste du client ne répond pas en SSH (Tailscale pas encore connecté ?)."
+}
+
+function Invoke-EscaleRemote {
+  param($Session, [Parameter(Mandatory)][string]$Script)
+  $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
+  $o = Invoke-EscaleSsh $Session "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64"
+  ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com|^#< CLIXML|<Objs ' }) -join "`n"
+}
+
+function Remove-EscaleSession {
+  param($Session)
+  Remove-Item "$($Session.Key)", "$($Session.Key).pub" -Force -ErrorAction SilentlyContinue
+}

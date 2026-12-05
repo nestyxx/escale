@@ -36,6 +36,8 @@ pub struct Config {
     pub pubkey: String,
     pub max_minutes: u32,
     pub allow_user: Option<String>,
+    /// Nom du poste sur le tailnet (par défaut : aléatoire). Avec un code à 6 chiffres : `escale-<code>`.
+    pub host: Option<String>,
 }
 
 pub fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
@@ -89,7 +91,10 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
             match n.split_once('\\') { Some((d, u)) if d.eq_ignore_ascii_case(&pc) => u.to_string(), _ => n }
         }
     };
-    let host = hostname();
+    let host = match cfg.host.as_deref() {
+        Some(h) if !h.is_empty() && h.len() <= 40 && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => h.to_string(),
+        _ => hostname(),
+    };
     let max = cfg.max_minutes.clamp(5, 480);
     let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), ts_hostname: host.clone(), ..Default::default() };
     info(&format!("Début de session : durée max {max} min, compte SSH '{user}', hôte '{host}'."));

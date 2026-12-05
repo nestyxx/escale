@@ -2,6 +2,15 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). La 1.0.0 sera publiée après validation en conditions réelles.
 
+## [1.0.0] — en préparation (non publiée)
+
+### Ajouté
+- **Nouvelle icône** (écran + bouclier : diagnostic à distance sécurisé) ; `branding/make_icon.py`.
+- **Nom de poste simple** : avec un code à 6 chiffres, le poste s'appelle `escale-<code>` sur le tailnet ; la fenêtre n'affiche plus que le code. Le technicien n'a rien à demander au client.
+- **Broker n8n** (create / redeem / status) : la clé Tailscale est créée à l'échange (rien n'est stocké), clé SSH jetable par session fournie par le skill. Le client envoie aussi son compte Windows pour que le technicien sache comment se connecter.
+- **Skill `support-arobase`** (`claude-side/skill/support-arobase/`) : ouvre la session, diagnostique avec Fixit à partir du problème décrit par le client, propose puis agit avec accord, clôture.
+- **Signature** de l'exécutable (Azure Artifact Signing, même chaîne que Fixit) : `scripts/signer.ps1`.
+
 ## [Non publié]
 ### À faire avant la 1.0.0
 - Test réel de bout en bout (installation, connexion SSH, nettoyage complet) sur un poste Windows 11 vierge, puis avec Tailscale/OpenSSH préinstallés.
