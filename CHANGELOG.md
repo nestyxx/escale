@@ -2,6 +2,10 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.1.1] — 2026-12-06
+### Corrigé
+- Sur un poste où OpenSSH Server était installé mais n'avait jamais démarré, l'autorisation échouait avec « sshd_config invalide : sshd: no hostkeys available ». Escale génère désormais les clés d'hôte (`ssh-keygen -A`) avant de valider la configuration.
+
 ## [Non publié] — rangement du dépôt (sans nouvelle version de l'exécutable)
 - Suppression du prototype PowerShell `legacy/` et de `tests/Test-FixitSession.ps1` (question tranchée : Fixit fonctionne en session SSH) ; ils restent dans l'historique git.
 - Une seule copie de `Invoke-Fixit.ps1`, celle du skill `support-arobase`.

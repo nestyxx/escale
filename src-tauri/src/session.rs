@@ -264,6 +264,16 @@ Start-Service Tailscale -EA SilentlyContinue
     step("Restreindre sshd à l'adresse Tailscale, valider la config (sshd -t), démarrer sshd", || {
         let ip = st.ts_ip.clone();
         fs::write(sshd_config(), sshcfg::set_block(&read(&sshd_config()), user, Some(&ip), Some(&force_command()))).map_err(|e| e.to_string())?;
+        // Poste où OpenSSH n'a jamais démarré : pas encore de clés d'hôte, `sshd -t` échouerait (« no hostkeys available »).
+        let has_hostkeys = fs::read_dir(ssh_dir()).map(|d| d.flatten().any(|e| {
+            let n = e.file_name().to_string_lossy().to_string();
+            n.starts_with("ssh_host_") && n.ends_with("_key")
+        })).unwrap_or(false);
+        if !has_hostkeys {
+            let keygen = sshd_exe().with_file_name("ssh-keygen.exe");
+            let (c, o) = run(&keygen, &["-A"])?;
+            if c != 0 { return Err(format!("génération des clés d'hôte SSH impossible : {o}")); }
+        }
         let (c, o) = run(&sshd_exe(), &["-t"])?;
         if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
         ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
