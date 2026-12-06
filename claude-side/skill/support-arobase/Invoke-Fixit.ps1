@@ -128,12 +128,18 @@ function Invoke-Fixit {
     }
     $sw.Stop()
     # Lecture .NET directe : une chaîne simple, sans les propriétés PowerShell ajoutées par Get-Content.
+    $logTail = Get-FixitLogTail -Lines $TailLines -FromByte $logStart
+    if (-not $logTail -or $logTail.Count -eq 0) {
+        # Fixit n'a rien écrit (option refusée avant le journal, p. ex.) : on consigne la raison connue.
+        $raison = "Fixit n'a rien écrit dans son journal ; code de retour " + $(if ($null -eq $code) { 'absent' } else { $code }) + ' : ' + $(if ($null -eq $code) { 'échec ou délai dépassé' } else { $Script:ExitMeaning[[int]$code] })
+        $logTail = [string[]]@($raison)
+    }
     $stdout = if (Test-Path $out) { [string][IO.File]::ReadAllText($out, [Text.Encoding]::UTF8) } else { '' }
     [pscustomobject]@{
         Mode = $Mode; Method = $used; ExitCode = $code
         ExitMeaning = $(if ($null -eq $code) { 'Pas de code de retour (échec ou délai dépassé)' } else { $Script:ExitMeaning[[int]$code] })
         Seconds = [int]$sw.Elapsed.TotalSeconds
-        LogTail = (Get-FixitLogTail -Lines $TailLines -FromByte $logStart)
+        LogTail = $logTail
         Stdout = $stdout
         Stderr = $(if (Test-Path $err) { [string][IO.File]::ReadAllText($err, [Text.Encoding]::UTF8) } else { '' })
         Json = $(if (-not $NoJson -and $stdout) { try { $stdout | ConvertFrom-Json } catch { $null } } else { $null })

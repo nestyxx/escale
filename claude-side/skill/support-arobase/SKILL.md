@@ -18,7 +18,7 @@ Prérequis côté technicien : Tailscale installé et connecté au tailnet Aroba
 
 ## 2. Comprendre avant d'agir (lecture seule)
 Sur le poste client, via `Invoke-EscaleRemote $s -Script '…'` :
-- `Invoke-EscaleFixit $s -Mode Lister|Diagnostic|Problemes` : envoie `Invoke-Fixit.ps1` (dans ce dossier), installe Fixit sur le poste (SHA-256 vérifié), le lance en `--json --origine=support` et **renvoie un objet décodé** (`ExitCode`, `Json`, `LogTail`…). Le diagnostic complet dure de 1 à 3 minutes selon le poste ; en cas de sortie illisible ou vide, une erreur explicite est levée (jamais un faux succès).
+- `Invoke-EscaleFixit $s -Mode Lister|Diagnostic|Problemes` : envoie `Invoke-Fixit.ps1` (dans ce dossier), installe Fixit sur le poste (SHA-256 vérifié), le lance en `--json --origine=support` et **renvoie un objet décodé** (`ExitCode`, `Json`, `LogTail`…). Le résultat affiche `ExitCode` et `ExitMeaning` : **contrôle-les toujours** après une action (2 = option invalide, p. ex. un identifiant inexistant ; la raison est alors dans `LogTail`). Délai réglable (`-TimeoutSec`, 600 s par défaut), progression « en cours depuis X s ». Le diagnostic complet dure de 1 à 3 minutes selon le poste ; en cas de sortie illisible ou vide, une erreur explicite est levée (jamais un faux succès).
 - `Invoke-EscaleRemote` refuse un script encodé de plus de ~6000 caractères (limite de ligne de commande Windows) : pour un script long, écris-le dans un fichier et utilise `Invoke-EscaleScript $s -Path .\mon-script.ps1` (envoi dans `C:\ProgramData\Escale\tools`, supprimé en fin de session, puis exécution).
 - `Invoke-EscaleFixit $s -Mode Lister` : **lis le catalogue** (`catalogue.json`, identifiants des réparations, leur niveau de risque). Lis aussi, côté GitHub, `nestyxx/fixit` (`docs/telecommande.md`, README) si le contrat a pu changer.
 - À partir du problème du client, choisis **les diagnostics Fixit pertinents** (`-Mode Diagnostic`, `-Mode Problemes`), rien d'autre au début. Compléments en lecture seule autorisés (état des services, journaux d'événements, espace disque, réseau…), jamais d'écriture.
@@ -32,8 +32,9 @@ Sur le poste client, via `Invoke-EscaleRemote $s -Script '…'` :
 
 ## 4. Clôturer
 1. Rédige le compte rendu (problème, constat, actions faites, résultat, ce qui reste à faire) ; propose de l'enregistrer en note interne (Webgest) — ne rien envoyer au client sans validation.
-2. Demande au client de cliquer **« Terminer maintenant »** (ou laisse expirer : 2 h max). Le poste se nettoie seul.
-3. `Remove-EscaleSession $s` supprime la clé SSH jetable locale.
+2. **Si le technicien veut un rapport PDF** : lance `Get-EscaleLogs $s` (journaux complets d'Escale et de Fixit, téléchargés depuis le poste : ils ne sont plus accessibles une fois la session fermée), rédige les sections (résumé, constats, actions, ce qui n'est pas fait, conseils), génère `New-EscaleReport -Session $s -Donnees $donnees`, regarde les deux aperçus PNG et le nombre de pages, présente le PDF au technicien, **puis seulement ensuite** passe à l'étape 3. Le PDF contient des données du client : jamais dans un dépôt, jamais envoyé au client sans l'accord d'Alexandre. Structure des données et exemple fictif : `README.md` et `exemples/donnees-fictives.json`.
+3. Demande au client de cliquer **« Terminer maintenant »** (ou laisse expirer : 2 h max). Le poste se nettoie seul ; `C:\escale-log.txt` et `C:\fixit-log.txt` restent sur le poste pour la transparence du client.
+4. `Remove-EscaleSession $s` supprime la clé SSH jetable locale et l'entrée `known_hosts` de la session.
 
 ## Transparence côté client
 Le client voit en direct dans la fenêtre d'Escale chaque commande que tu lances (et son résultat), et l'historique reste dans `C:\escale-log.txt`. Écris donc des commandes claires, évite les scripts opaques, et annonce au client ce que tu vas faire.

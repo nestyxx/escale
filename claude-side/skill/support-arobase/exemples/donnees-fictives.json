@@ -1,0 +1,26 @@
+{
+  "Meta": { "Client": "Entreprise Exemple", "Poste": "PC-EXEMPLE-01", "Technicien": "Technicien Exemple", "Date": "06/12/2026", "Reference": "ARO-EXEMPLE-0001" },
+  "Resume": { "Probleme": "Le poste est lent depuis quelques jours et le disque système est presque plein.", "Conclusion": "Le disque C: est saturé à 94 %. Le nettoyage proposé libère environ 14 Go ; aucun autre défaut critique.", "Urgence": "A_SURVEILLER" },
+  "InfosPoste": [
+    { "Titre": "Système", "Lignes": [ { "Libelle": "Windows", "Valeur": "Windows 11 Professionnel, build 26300" }, { "Libelle": "Type de compte", "Valeur": "Microsoft Entra ID (compte temporaire Escale utilisé)" } ] },
+    { "Titre": "Matériel", "Lignes": [ { "Libelle": "Mémoire", "Valeur": "16 Go" }, { "Libelle": "Disque C:", "Valeur": "476 Go, 28 Go libres" } ] },
+    { "Titre": "Sécurité", "Lignes": [ { "Libelle": "Antivirus", "Valeur": "Exemple Antivirus (actif)" }, { "Libelle": "Pare-feu", "Valeur": "Activé" }, { "Libelle": "Chiffrement", "Valeur": "BitLocker actif sur C:" } ] }
+  ],
+  "Constats": [
+    { "Gravite": "important", "Titre": "Disque système presque plein", "Detail": "28 Go libres sur 476 Go ; le dossier Temp occupe 11 Go.", "Source": "Fixit (diagnostic)" },
+    { "Gravite": "info", "Titre": "Mises à jour Windows à jour", "Detail": "Dernier correctif installé il y a 6 jours.", "Source": "Journal des mises à jour" }
+  ],
+  "Actions": [
+    { "Commande": "Fixit --action=rapide.nettoyage --simulation", "Code": "0", "Resultat": "Simulation : 14 Go récupérables", "Verification": "Aucune modification faite" }
+  ],
+  "NonFait": [ "Nettoyage réel non exécuté : en attente de l'accord du client." ],
+  "Conseils": [
+    { "Priorite": "haute", "Texte": "Exécuter le nettoyage proposé et vider la corbeille." },
+    { "Priorite": "basse", "Texte": "Prévoir un contrôle du disque dans six mois." }
+  ],
+  "Audit": { "schema": 1, "fixit_version": "0.0.0-exemple", "poste": "PC-EXEMPLE-01", "rubriques": [ { "id": "disques", "titre": "Disques", "ok": false, "texte": "C: 94 % utilisé" }, { "id": "defender", "titre": "Antivirus", "ok": true, "texte": "Protection active" } ] },
+  "Journaux": {
+    "Escale": "2026-12-06 10:00:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | COMPTE detecte : exemple\n2026-12-06 10:00:05 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | COMMANDE | hostname\n2026-12-06 10:00:06 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | FIN | code 0 | duree 1 s\n2026-12-06 10:00:07 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | cle tskey-auth-kEXEMPLE123-ABCDEF et Authorization: Bearer abcdefgh12345678 ne doivent pas apparaitre",
+    "Fixit": "2026-12-06 10:01:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | fixit | DEMARRAGE Fixit 0.0.0-exemple - arguments [--diagnostic --json]\n2026-12-06 10:02:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | fixit | FIN Fixit - code de retour 0"
+  }
+}

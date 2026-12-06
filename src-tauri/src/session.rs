@@ -116,6 +116,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
     };
     let max = cfg.max_minutes.clamp(5, 480);
     let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), login: acct.login.clone(), account_kind: acct.kind_label().to_string(), temp_account: acct.kind == account::Kind::TempSupport, ts_hostname: host.clone(), ..Default::default() };
+    journal(&format!("DEMARRAGE Escale {} - session de {max} min maximum, poste {}", env!("CARGO_PKG_VERSION"), std::env::var("COMPUTERNAME").unwrap_or_default()));
     info(&format!("Début de session : durée max {max} min, compte SSH '{user}', hôte '{host}'."));
     info(&format!("Compte détecté : {} ; login à saisir par le technicien : '{}' ; motif AllowUsers écrit : '{user}'.", acct.kind_label(), acct.login));
     journal(&format!("COMPTE detecte : {} ; login technicien '{}' ; AllowUsers '{user}'", acct.kind_label(), acct.login));
@@ -127,7 +128,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         lock_dir(&work_dir())?;
         save_state(&st);
     }
-    let prog = |m: &str| { progress(m); crate::report::etape(m); };
+    let prog = |m: &str| { progress(m); journal(&format!("ETAPE : {m}")); crate::report::etape(m); };
     match run_steps(&mut st, &pubkey, key, &user, &host, max, &prog) {
         Ok(()) => {
             st.active = true;

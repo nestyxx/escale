@@ -1,0 +1,44 @@
+/* Rapport Arobase : charte relevée sur arobase.alsace (2026-12-06). Impression A4, fonds clairs, angles droits. */
+@font-face { font-family: "Space Grotesk"; src: url("{{FONTS}}/SpaceGrotesk-VF.ttf"); font-weight: 300 700; }
+@font-face { font-family: "Inter"; src: url("{{FONTS}}/Inter-VF.ttf"); font-weight: 100 900; }
+@font-face { font-family: "JetBrains Mono"; src: url("{{FONTS}}/JetBrainsMono-VF.ttf"); font-weight: 100 800; }
+:root { --encre:#16233f; --marque:#0b6e8f; --teinte:#e7f7fc; --teinte2:#c9eef8; --ok:#059669; --warn:#d97706; --bad:#b42318; --filet:#cfd8e3; }
+@page { size: A4; margin: 18mm 16mm 22mm 16mm;
+  @bottom-left { font: 500 7.5pt "Inter", sans-serif; color: #5b6b82; border-top: .4pt solid var(--filet); padding-top: 2mm; }
+  @bottom-center { font: 500 7.5pt "Inter", sans-serif; color: #5b6b82; border-top: .4pt solid var(--filet); padding-top: 2mm; }
+  @bottom-right { font: 500 7.5pt "Inter", sans-serif; color: #5b6b82; border-top: .4pt solid var(--filet); padding-top: 2mm; } }
+@page cover { margin: 0; }
+* { box-sizing: border-box; border-radius: 0; }
+html, body { margin: 0; padding: 0; color: var(--encre); font: 400 9.5pt/1.5 "Inter", "Segoe UI", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+h1, h2, h3 { font-family: "Space Grotesk", "Inter", sans-serif; color: var(--encre); margin: 0; }
+h1 { font-weight: 700; font-size: 28pt; line-height: 1.1; margin: 4mm 0 10mm; }
+h2 { font-weight: 700; font-size: 16pt; margin: 0 0 6mm; padding-bottom: 2mm; border-bottom: .8pt solid var(--encre); }
+h2 .num { display: inline-block; min-width: 9mm; color: var(--marque); }
+h3 { font-weight: 600; font-size: 11pt; margin: 6mm 0 2.5mm; }
+.etiq { font: 600 7.5pt "Inter", sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--marque); margin: 4mm 0 1mm; }
+.etiq::before { content: ""; display: inline-block; width: 8mm; height: .6mm; background: var(--marque); vertical-align: middle; margin-right: 2.5mm; }
+p { margin: 0 0 2.5mm; }
+section.cover { page: cover; break-after: page; height: 297mm; padding: 28mm 22mm 20mm; position: relative; }
+section.cover .logo { width: 38mm; height: 38mm; display: block; margin-bottom: 14mm; }
+section.cover .couv { margin-top: 8mm; width: 100%; }
+section.cover .couv-pied { position: absolute; left: 22mm; right: 22mm; bottom: 18mm; border-top: .6pt solid var(--encre); padding-top: 4mm; font-size: 8.5pt; color: #3c4a63; }
+section.page { break-before: page; }
+section.suite { margin-top: 10mm; }
+section.suite h2 { break-after: avoid; }
+section.annexe { break-before: page; }
+.carte { background: var(--teinte); border: .5pt solid var(--teinte2); padding: 5mm 6mm; }
+.carte p:last-child { margin-bottom: 0; }
+.pastille { display: inline-block; padding: .4mm 2.4mm; font: 600 7.5pt "Inter", sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: #5b6b82; }
+.pastille.ok { background: var(--ok); } .pastille.warn { background: var(--warn); } .pastille.bad { background: var(--bad); } .pastille.none { background: #8b97a8; }
+table.tab { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 8.8pt; }
+table.tab th { text-align: left; font: 600 7.5pt "Inter", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #fff; background: var(--encre); padding: 1.8mm 2.5mm; }
+table.tab td { padding: 1.8mm 2.5mm; border-bottom: .4pt solid var(--filet); vertical-align: top; overflow-wrap: anywhere; }
+table.tab tr { break-inside: avoid; }
+table.kv td:first-child { width: 34%; background: var(--teinte); }
+table.couv td { font-size: 10.5pt; padding: 2.4mm 3mm; }
+.txt { font-size: 8pt; color: #3c4a63; white-space: pre-wrap; }
+code { font: 400 8pt "JetBrains Mono", Consolas, monospace; overflow-wrap: anywhere; }
+ul { margin: 0 0 3mm 5mm; padding: 0; } li { margin-bottom: 1.5mm; }
+.vide { color: #6b7a90; font-style: italic; }
+.note { font-size: 8pt; color: #3c4a63; margin-bottom: 4mm; }
+pre.journal { font: 400 6.6pt/1.35 "JetBrains Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-all; background: #f6f9fc; border: .4pt solid var(--filet); padding: 3mm; margin: 0; }

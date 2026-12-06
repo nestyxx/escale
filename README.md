@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.4.2.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
+> **État : version 1.5.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
 
 ## Transparence pour le client
 
@@ -157,6 +157,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.3.0** : compte local temporaire `escale-support` pour les postes Entra ID (sshd ne retrouve pas ces comptes), journal complet des évènements sshd de la session.
 - **1.3.1** : correctif de la création du compte temporaire `escale-support` (description trop longue pour Windows).
 - **1.3.2** : correctif de l'ajout du compte temporaire au groupe Administrateurs.
+- **1.5.0** : téléchargement des journaux par le technicien (liste blanche), durée de chaque commande au journal, rapport PDF de fin d'intervention dans le skill (charte Arobase, annexes avec les journaux complets), `Test-EscaleSkill`.
 - **1.4.2** : le profil temporaire `escale-support` protégé (droits refusés) est supprimé en prenant la propriété ; un dossier de profil résiduel sans compte ne bloque plus le démarrage.
 - **1.4.1** : fenêtre qui n'éclate plus avec un avertissement long, panneau sans défilement imbriqué, suppression fiable du profil temporaire `escale-support`, correctif de `Invoke-EscaleFixit` (skill).
 - **1.4.0** : panneau d'activité lisible, restes d'une session précédente nettoyés au démarrage, nouveaux essais sur les erreurs de partage de fichier, étape/erreur publiées au broker (`/progress`), détection d'antivirus, vérifications de fin de session dans `C:\escale-log.txt`.

@@ -18,6 +18,17 @@ Le dépôt reste **public**, comme Fixit, MailBridge et les autres outils : un c
 - Fichiers propres à une organisation : modèles `*.example` versionnés, fichiers réels ignorés par Git (`escale.config.json`, `escale.pub`, `tailscale-acl.hujson`).
 - La documentation est écrite pour être utilisable par n'importe qui (voir README), pas seulement par Arobase.
 
+## Ce qui survit à la fin de session (décision du 2026-12-06, version 1.5.0)
+
+- **Conservés sur le poste** : `C:\escale-log.txt` (transparence pour le client) et `C:\fixit-log.txt` (journal de Fixit, qui lui appartient). Le nettoyage d'Escale ne les supprime jamais ; il supprime l'exe de secours, les outils (dont `Fixit.exe`), l'état, le flux d'activité, le compte et le profil temporaires, Tailscale et OpenSSH s'ils ont été installés par Escale.
+- **Récupérés avant la fin par le technicien** : `Get-EscaleLogs` télécharge les deux journaux tant que la session est ouverte (le rapport PDF en a besoin). Le technicien doit donc les récupérer **avant** que le client clique sur « Terminer maintenant ».
+- **Téléchargement restreint** : seuls les journaux d'Escale et de Fixit peuvent être lus depuis le poste (liste blanche dans l'enveloppe signée) ; aucun autre fichier.
+- **Journal de Fixit** : emplacement fixe `C:\fixit-log.txt`. Une option `--journal <chemin>` côté Fixit est possible mais non retenue : l'emplacement connu est ce qui permet la liste blanche et la transparence. À reprendre avec le dépôt `nestyxx/fixit` si le besoin apparaît.
+
+## Distribution du skill (décision du 2026-12-06, version 1.5.0)
+
+Choix d'Alexandre : **plug-in Claude** (`arobase-support`, manifeste `.claude-plugin/plugin.json`, skill dans `skills/support-arobase/`). Le zip est joint à chaque release ; la version du plug-in suit le fichier `VERSION` du skill. Aucune donnée de technicien (jeton, config, clé) n'y entre : le script de construction le vérifie.
+
 ## Lien avec Fixit
 
 Escale ouvre l'accès ; Fixit effectue les diagnostics et réparations via `--json --origine=support` et `catalogue.json`. Les deux projets évoluent ensemble : le contrat (options, format JSON, règles de télécommande de `docs/telecommande.md` côté Fixit) est suivi des deux côtés, et toute évolution de l'un est répercutée dans l'autre (README, CHANGELOG, wiki).

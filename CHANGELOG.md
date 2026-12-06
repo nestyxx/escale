@@ -2,6 +2,20 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.5.0] — 2026-12-06
+### Ajouté
+- **Téléchargement des journaux** par le technicien (`scp` du poste vers le technicien) : l'enveloppe `--ssh-wrapper` n'accepte que `C:\escale-log.txt`, `C:\fixit-log.txt` et les journaux de session d'Escale ; tout autre fichier, joker ou `..` est refusé et journalisé « téléchargement REFUSÉ ». Les envois sont journalisés « transfert (envoi) », les téléchargements « transfert (téléchargement) ».
+- **Journal complet** : chaque commande a maintenant son heure, sa durée et son code de retour (`FIN | code N | duree S s`), le démarrage note la version, chaque étape (`ETAPE : …`) et l'antivirus. Écrit uniquement en ajout : chronologique, jamais écrasé. Seule la sortie d'une commande est tronquée dans le journal (8 000 octets, signalé).
+- Fenêtre : la durée de chaque commande s'affiche (`Terminé (code 0) · 12 s`).
+- **Distribution** : le skill est livré comme plug-in Claude `arobase-support` (`arobase-support-1.5.0.zip`, construit par `scripts/construire-plugin.ps1`, joint à la release) ; mise à jour = retirer l'ancien plug-in, importer le nouveau zip, lancer `Test-EscaleSkill`.
+- **Skill** (version 1.5.0) : `Receive-EscaleFile`, `Get-EscaleLogs`, `New-EscaleReport` (rapport PDF HTML + CSS, converti par Edge ou Chrome en mode headless : couverture, résumé, poste, constats, actions, conseils, annexes avec journaux complets Escale et Fixit, pied de page avec référence, client, page et version), `Test-EscaleSkill`, masquage automatique des secrets, charte Arobase (logo, polices OFL, couleurs relevées sur arobase.alsace), `README.md` (guide du technicien), exemple fictif.
+### Corrigé (skill)
+- `Wait-EscaleSession` : s'arrête avec « Session annulée » quand la clé jetable a disparu (au lieu d'accuser Tailscale).
+- Le message « Permanently added … known hosts » et les avertissements post-quantiques ne polluent plus les résultats (`LogLevel=ERROR` et filtre).
+- `Remove-EscaleSession` purge l'entrée `known_hosts` de la session.
+- `Invoke-EscaleFixit` : `-TimeoutSec` (600 s), progression « en cours depuis X s », affichage de `ExitCode` et `ExitMeaning`, raison consignée dans `LogTail` quand Fixit n'écrit rien.
+- Les scripts `.ps1` du skill sont enregistrés en UTF-8 avec BOM (accents corrects sous Windows PowerShell 5.1).
+
 ## [1.4.2] — 2026-12-06
 ### Corrigé
 - Démarrage refusé avec « Des restes d'une session précédente n'ont pas pu être supprimés (profil temporaire escale-support) » : le dossier `C:\Users\escale-support` laissé par une session antérieure a des droits qui refusent la suppression, même à un administrateur. Le nettoyage prend maintenant la propriété du dossier (`takeown`), ouvre les droits aux Administrateurs puis le supprime, et l'erreur finale indique la cause.

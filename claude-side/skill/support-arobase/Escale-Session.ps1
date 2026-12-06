@@ -1,4 +1,4 @@
-<#
+﻿<#
  Côté TECHNICIEN d'Escale : crée un code à 6 chiffres, attend la connexion du client, ouvre le SSH, nettoie.
  Configuration (hors dépôt) : ~/.arobase-escale/config.json  {"brokerUrl":"https://…/webhook/escale","token":"<jeton technicien>"}
  Fonctions :
@@ -8,6 +8,10 @@
    Remove-EscaleSession-> supprime la clé jetable locale (le poste client se nettoie lui-même)
 #>
 $script:ConfDir = Join-Path $env:USERPROFILE ".arobase-escale"
+$script:SkillFile = $PSCommandPath
+# Bruit d'OpenSSH à ne jamais mélanger aux résultats (avertissements post-quantiques, « Permanently added … known hosts »).
+$script:BruitSsh = 'quantum|upgraded|openssh\.com|Permanently added|^#< CLIXML|<Objs '
+function Remove-SshNoise { process { if ($_ -notmatch $script:BruitSsh) { $_ } } }
 
 function Get-EscaleConfig {
   $f = Join-Path $script:ConfDir "config.json"
@@ -32,7 +36,7 @@ function New-EscaleSession {
 function Invoke-EscaleSsh {
   param($Session, [string]$Remote)
   $known = Join-Path $script:ConfDir "known_hosts"
-  & ssh.exe -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 `
+  & ssh.exe -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 -o LogLevel=ERROR `
      -o "UserKnownHostsFile=$known" -o StrictHostKeyChecking=accept-new -l $Session.User $Session.Host $Remote 2>&1
 }
 
@@ -44,6 +48,7 @@ function Wait-EscaleSession {
   $fin = (Get-Date).AddMinutes($TimeoutMin)
   $user = $null
   while ((Get-Date) -lt $fin) {
+    if (-not (Test-Path $Session.Key)) { throw "Session annulée (clé jetable supprimée) : attente interrompue." }
     try {
       $st = Invoke-RestMethod -Uri ($c.brokerUrl.TrimEnd('/') + '/status') -Method Post -ContentType 'application/json' `
               -Headers @{ Authorization = "Bearer $($c.token)" } -Body (@{ code = $Session.Code } | ConvertTo-Json -Compress) -TimeoutSec 15
@@ -60,9 +65,10 @@ function Wait-EscaleSession {
   $Session | Add-Member -NotePropertyName User -NotePropertyValue $user -Force
   $refus = 0; $dernier = ''
   while ((Get-Date) -lt $fin) {
+    if (-not (Test-Path $Session.Key)) { throw "Session annulée (clé jetable supprimée) : attente interrompue." }
     $o = Invoke-EscaleSsh $Session 'hostname'
-    if ($LASTEXITCODE -eq 0) { return ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }) -join "`n" }
-    $dernier = (($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }) -join ' ').Trim()
+    if ($LASTEXITCODE -eq 0) { return ($o | Remove-SshNoise) -join "`n" }
+    $dernier = (($o | Remove-SshNoise) -join ' ').Trim()
     # Refus d'authentification (et non réseau pas prêt) : inutile d'insister pendant 10 minutes.
     if ($dernier -match 'Permission denied|Connection reset|Connection closed|too many authentication') { $refus++ } else { $refus = 0 }
     if ($refus -ge 3) {
@@ -83,20 +89,50 @@ function Invoke-EscaleRemote {
   # Limite Windows de la ligne de commande (~8 Ko côté SSH) : au-delà, passer par Invoke-EscaleScript (envoi du fichier).
   if ($b64.Length -gt 6000) { throw "Script trop long pour une ligne de commande ($($b64.Length) octets encodés, limite ~6000) : utilisez Invoke-EscaleScript -Path <fichier.ps1>." }
   $o = Invoke-EscaleSsh $Session "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64"
-  ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com|^#< CLIXML|<Objs ' }) -join "`n"
+  ($o | Remove-SshNoise) -join "`n"
 }
 
 function Remove-EscaleSession {
   param($Session)
   Remove-Item "$($Session.Key)", "$($Session.Key).pub" -Force -ErrorAction SilentlyContinue
+  # L'entrée « escale-<code> » de la session ne doit pas s'accumuler dans known_hosts.
+  $known = Join-Path $script:ConfDir "known_hosts"
+  if ($Session.Host -and (Test-Path $known)) {
+    & ssh-keygen.exe -R $Session.Host -f $known 2>&1 | Out-Null
+    Remove-Item "$known.old" -Force -ErrorAction SilentlyContinue
+  }
+}
+
+function Receive-EscaleFile {
+  # Télécharge un fichier du poste client vers le poste technicien (scp). Seuls les journaux d'Escale et de Fixit sont
+  # autorisés par l'enveloppe Escale (liste blanche) ; le téléchargement est journalisé chez le client.
+  param($Session, [Parameter(Mandatory)][string]$RemotePath, [Parameter(Mandatory)][string]$Destination)
+  $known = Join-Path $script:ConfDir "known_hosts"
+  $o = & scp.exe -O -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERROR "-oUserKnownHostsFile=$known" "$($Session.User)@$($Session.Host):$RemotePath" $Destination 2>&1 | Remove-SshNoise
+  if ($LASTEXITCODE -ne 0) { throw "Téléchargement de '$RemotePath' impossible (code $LASTEXITCODE) : $($o -join ' ')" }
+}
+
+function Get-EscaleLogs {
+  # Récupère les journaux complets du poste AVANT la fin de session (le client doit encore avoir la fenêtre ouverte) :
+  # Escale (C:\escale-log.txt) et Fixit (C:\fixit-log.txt). Renvoie { Escale; Fixit; Manquants; Dossier }.
+  param($Session, [string]$Dossier)
+  if (-not $Dossier) { $Dossier = Join-Path $script:ConfDir ("journaux-" + $Session.Code) }
+  New-Item -ItemType Directory -Force $Dossier | Out-Null
+  $manque = @(); $res = @{}
+  foreach ($j in @(@('Escale', 'C:/escale-log.txt'), @('Fixit', 'C:/fixit-log.txt'))) {
+    $dest = Join-Path $Dossier ($j[0].ToLower() + '-log.txt')
+    try { Receive-EscaleFile $Session $j[1] $dest; $res[$j[0]] = [IO.File]::ReadAllText($dest, [Text.Encoding]::UTF8) }
+    catch { $manque += "$($j[0]) : $($_.Exception.Message)"; $res[$j[0]] = '' }
+  }
+  [pscustomobject]@{ Escale = $res['Escale']; Fixit = $res['Fixit']; Manquants = $manque; Dossier = $Dossier }
 }
 
 function Send-EscaleFile {
   # Envoie un fichier sur le poste client par scp (l'enveloppe Escale le journalise comme « transfert »).
   param($Session, [Parameter(Mandatory)][string]$Path, [Parameter(Mandatory)][string]$RemotePath)
   $known = Join-Path $script:ConfDir "known_hosts"
-  & scp.exe -O -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes "-oUserKnownHostsFile=$known" $Path "$($Session.User)@$($Session.Host):$RemotePath" 2>&1 |
-    Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }
+  & scp.exe -O -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERROR "-oUserKnownHostsFile=$known" $Path "$($Session.User)@$($Session.Host):$RemotePath" 2>&1 |
+    Remove-SshNoise
   if ($LASTEXITCODE -ne 0) { throw "scp a échoué (code $LASTEXITCODE)." }
 }
 
@@ -131,15 +167,33 @@ function ConvertFrom-FixitReport {
 function Invoke-EscaleFixit {
   # Installe Fixit sur le poste client (release officielle GitHub, SHA-256 vérifié, supprimé en fin de session) puis le lance.
   # Modes : Lister | Diagnostic | Problemes | Action (avec -ActionId ; TOUJOURS -Simulation d'abord, action réelle seulement avec accord).
+  # Un diagnostic dure de 1 à 3 minutes : un message « en cours depuis X s » s'affiche toutes les 15 s.
+  # Contrôle toujours ExitCode et ExitMeaning du résultat (2 = option invalide, p. ex. un ActionId inexistant).
   param($Session, [ValidateSet('Lister','Diagnostic','Problemes','Action')][string]$Mode = 'Diagnostic',
-        [string]$ActionId, [switch]$Simulation)
+        [string]$ActionId, [switch]$Simulation, [int]$TimeoutSec = 600)
   $remote = 'C:/ProgramData/Escale/tools/Invoke-Fixit.ps1'
   $null = Invoke-EscaleRemote $Session -Script 'New-Item -ItemType Directory -Force C:\ProgramData\Escale\tools | Out-Null'
   Send-EscaleFile $Session (Join-Path $PSScriptRoot 'Invoke-Fixit.ps1') $remote
-  $args2 = "-Mode $Mode"
+  $args2 = "-Mode $Mode -TimeoutSec $TimeoutSec"
   if ($ActionId) { $args2 += " -ActionId '$($ActionId -replace "[^A-Za-z0-9._-]",'')'" }
   if ($Simulation) { $args2 += ' -Simulation' }
-  $txt = Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; Get-FixitReport $args2"
-  $codeSsh = $LASTEXITCODE
-  ConvertFrom-FixitReport -Text $txt -SshExitCode $codeSsh
+  $script = ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; Get-FixitReport $args2"
+  # Exécution en tâche de fond pour pouvoir afficher la progression ; arrêt au-delà du délai + marge.
+  $job = Start-Job -ScriptBlock { param($f, $sess, $sc) . $f; Invoke-EscaleRemote $sess -Script $sc } -ArgumentList $script:SkillFile, $Session, $script
+  $t0 = Get-Date
+  try {
+    while (-not (Wait-Job $job -Timeout 15)) {
+      $dur = [int]((Get-Date) - $t0).TotalSeconds
+      if ($dur -gt ($TimeoutSec + 90)) { Stop-Job $job; throw "Fixit : aucune réponse après $dur s (délai $TimeoutSec s dépassé)." }
+      Write-Host "Fixit ($Mode) en cours depuis $dur s…"
+    }
+    $txt = (Receive-Job $job) -join "`n"
+  } finally { Remove-Job $job -Force -ErrorAction SilentlyContinue }
+  $rapport = ConvertFrom-FixitReport -Text $txt -SshExitCode 0
+  Write-Host ("Fixit : code de retour {0} : {1} ({2} s)" -f $rapport.ExitCode, $rapport.ExitMeaning, $rapport.Seconds)
+  $rapport
 }
+
+# Rapport PDF de fin d'intervention (HTML + CSS d'impression, converti par Edge) et contrôle du skill.
+$rapport = Join-Path $PSScriptRoot 'Escale-Rapport.ps1'
+if (Test-Path $rapport) { . $rapport }
