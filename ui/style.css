@@ -51,10 +51,11 @@ footer a:hover { text-decoration:underline; }
 .acth { margin:4px 0 8px; font-size:12px; color:var(--mut); font-weight:600; text-transform:uppercase; letter-spacing:.06em; }
 .acth span { color:var(--acc); }
 .act { flex:1; min-height:0; overflow-y:auto; border:1px solid var(--bd); border-radius:6px; padding:8px 10px; font:11.5px/1.45 Consolas, monospace; user-select:text; }
-.act .c { color:var(--fg); white-space:pre-wrap; word-break:break-word; margin:6px 0 2px; max-height:6.5em; overflow:hidden; cursor:pointer; }
+.act .c { color:var(--fg); white-space:pre-wrap; word-break:break-word; margin:6px 0 2px; max-height:14em; overflow-y:auto; }
 .act .c::before { content:"▸ "; color:var(--acc); }
-.act .o { color:var(--mut); white-space:pre-wrap; word-break:break-word; margin:0 0 4px 14px; max-height:5.8em; overflow:hidden; cursor:pointer; border-left:2px solid var(--bd); padding-left:8px; }
+.act .o { color:var(--mut); white-space:pre-wrap; word-break:break-word; margin:0 0 4px 14px; max-height:14em; overflow-y:auto; border-left:2px solid var(--bd); padding-left:8px; }
 .act .open { max-height:none; }
+.act .e.bad { color:#d9534f; font-weight:600; }
 .act .t { color:var(--mut); font-size:10px; margin-right:6px; }
 .act .e { color:var(--mut); font-size:10.5px; margin:0 0 6px 14px; }
 .actempty { color:var(--mut); font:12px "Segoe UI", system-ui, sans-serif; margin:0; }

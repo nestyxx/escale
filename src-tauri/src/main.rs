@@ -3,6 +3,7 @@
 mod account;
 mod credentials;
 mod diag;
+mod report;
 mod session;
 mod tempuser;
 mod sshcfg;
@@ -33,6 +34,7 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
     let shared = sh.inner().clone();
     let app2 = app.clone();
     let st = tauri::async_runtime::spawn_blocking(move || {
+        report::set_target(&shared.broker, code.trim());
         let c = credentials::get_session_credentials(&shared.cfg, &shared.broker, &code)?;
         session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
     }).await.map_err(|e| e.to_string())??;
@@ -40,6 +42,9 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
     let notice = if st.temp_account {
         "Votre compte Microsoft Entra ID ne permet pas la connexion SSH sous Windows. Escale a créé un compte local temporaire « escale-support » pour le technicien ; il est supprimé à la fin de la session.".to_string()
     } else { String::new() };
+    let av = report::note_antivirus();
+    let notice = match av { Some(a) if notice.is_empty() => a, Some(a) => format!("{notice}
+{a}"), None => notice };
     if !notice.is_empty() { util::warn(&notice); util::journal(&format!("AVERTISSEMENT : {notice}")); }
     let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms, code: short, notice };
     *sh.active.lock().unwrap() = Some(st);

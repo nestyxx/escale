@@ -32,7 +32,7 @@ function addAct(l) {
     d.className = "c"; actCount++; $("actn").textContent = "(" + actCount + ")";
     const t = document.createElement("span"); t.className = "t"; t.textContent = r.t; d.append(t, document.createTextNode("Session interactive ouverte"));
   } else if (r.k === "out") { d.className = "o"; d.textContent = r.x; }
-  else if (r.k === "end") { d.className = "e"; d.textContent = "Terminé (code " + r.x + ")"; }
+  else if (r.k === "end") { d.className = "e"; d.textContent = "Terminé (code " + r.x + ")"; if (String(r.x) !== "0") { d.classList.add("bad"); d.textContent += " : la commande a échoué, voir C:\\escale-log.txt"; } }
   else { return; }
   d.addEventListener("click", () => d.classList.toggle("open"));
   box.appendChild(d);

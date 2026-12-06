@@ -38,8 +38,9 @@ function Invoke-EscaleSsh {
 
 function Wait-EscaleSession {
   # Attend que le client ait validé (broker /status), mémorise le compte Windows, puis attend que le SSH réponde.
-  param($Session, [int]$TimeoutMin = 10)
+  param($Session, [int]$TimeoutMin = 10, [int]$PollSec = 4)
   $c = Get-EscaleConfig
+  $derniereEtape = ''
   $fin = (Get-Date).AddMinutes($TimeoutMin)
   $user = $null
   while ((Get-Date) -lt $fin) {
@@ -50,9 +51,12 @@ function Wait-EscaleSession {
     # `login` = forme exacte du login SSH (nom court pour un compte local, DOMAINE\nom pour un domaine ou AzureAD) ; `user` = même valeur, anciens clients.
     if ($st -and $st.state -eq 'connected') { $l = if ($st.login) { $st.login } else { $st.user }; if ($l) { $user = $l; break } }
     if ($st -and $st.state -eq 'unknown') { throw "Code inconnu ou expiré : en recréer un." }
-    Start-Sleep -Seconds 4
+    # Clients récents (Escale >= 1.4) : étape en cours et dernière erreur ; absents chez les anciens clients.
+    if ($st -and $st.erreur) { throw "Le poste du client signale une erreur : $($st.erreur) (étape : $($st.etape)). Voir C:\escale-log.txt chez le client." }
+    if ($st -and $st.etape -and $st.etape -ne $derniereEtape) { $derniereEtape = $st.etape; Write-Host "Client : $derniereEtape" }
+    Start-Sleep -Seconds $PollSec
   }
-  if (-not $user) { throw "Le client n'a pas validé le code à temps." }
+  if (-not $user) { throw "Le client n'a pas validé le code à temps (code non validé : le client n'a pas tapé le code ou cliqué « Autoriser »)." }
   $Session | Add-Member -NotePropertyName User -NotePropertyValue $user -Force
   $refus = 0; $dernier = ''
   while ((Get-Date) -lt $fin) {
@@ -67,7 +71,7 @@ function Wait-EscaleSession {
              "(2) demander au client le contenu des lignes « SSH REFUS » de C:\escale-log.txt ; " +
              "(3) ne pas insister avec d'autres formes de login : décider avec Alexandre.")
     }
-    Start-Sleep -Seconds 4
+    Start-Sleep -Seconds $PollSec
   }
   throw "Le poste du client ne répond pas en SSH (Tailscale pas encore connecté ?). Dernier message : $dernier"
 }
@@ -76,6 +80,8 @@ function Invoke-EscaleRemote {
   param($Session, [Parameter(Mandatory)][string]$Script)
   $Script = '$ProgressPreference = ''SilentlyContinue''; ' + $Script   # sinon les barres de progression noient le flux d'erreur (XML tronque)
   $b64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($Script))
+  # Limite Windows de la ligne de commande (~8 Ko côté SSH) : au-delà, passer par Invoke-EscaleScript (envoi du fichier).
+  if ($b64.Length -gt 6000) { throw "Script trop long pour une ligne de commande ($($b64.Length) octets encodés, limite ~6000) : utilisez Invoke-EscaleScript -Path <fichier.ps1>." }
   $o = Invoke-EscaleSsh $Session "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand $b64"
   ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com|^#< CLIXML|<Objs ' }) -join "`n"
 }
@@ -94,6 +100,18 @@ function Send-EscaleFile {
   if ($LASTEXITCODE -ne 0) { throw "scp a échoué (code $LASTEXITCODE)." }
 }
 
+function Invoke-EscaleScript {
+  # Envoie un script .ps1 sur le poste (C:\ProgramData\Escale\tools, supprimé en fin de session) puis l'exécute :
+  # pas de limite de longueur de ligne de commande. Le fichier est journalisé comme transfert par Escale (transparence).
+  param($Session, [Parameter(Mandatory)][string]$Path, [string[]]$Arguments = @())
+  if (-not (Test-Path $Path)) { throw "Fichier introuvable : $Path" }
+  $name = ([IO.Path]::GetFileName($Path) -replace '[^A-Za-z0-9._-]', '_')
+  $null = Invoke-EscaleRemote $Session -Script 'New-Item -ItemType Directory -Force C:\ProgramData\Escale\tools | Out-Null'
+  Send-EscaleFile $Session $Path "C:/ProgramData/Escale/tools/$name"
+  $a = ($Arguments | ForEach-Object { "'" + ($_ -replace "'", "''") + "'" }) -join ' '
+  Invoke-EscaleRemote $Session -Script "& 'C:\ProgramData\Escale\tools\$name' $a"
+}
+
 function Invoke-EscaleFixit {
   # Installe Fixit sur le poste client (release officielle GitHub, SHA-256 vérifié, supprimé en fin de session) puis le lance.
   # Modes : Lister | Diagnostic | Problemes | Action (avec -ActionId ; TOUJOURS -Simulation d'abord, action réelle seulement avec accord).
@@ -105,5 +123,5 @@ function Invoke-EscaleFixit {
   $args2 = "-Mode $Mode"
   if ($ActionId) { $args2 += " -ActionId '$($ActionId -replace "[^A-Za-z0-9._-]",'')'" }
   if ($Simulation) { $args2 += ' -Simulation' }
-  Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; `$r = Invoke-Fixit $args2; `$r | ConvertTo-Json -Depth 5"
+  Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; Get-FixitReport $args2"
 }

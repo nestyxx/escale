@@ -2,6 +2,18 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.4.0] — 2026-12-06
+### Ajouté
+- **Restes d'une session précédente** (dossier `bin`, tâche de secours, règle de pare-feu, compte temporaire marqué, bloc `sshd_config`) : détectés au démarrage, nettoyés, ou refus avec un message clair s'ils persistent.
+- **Étape et erreur publiées au broker** : `POST {broker}/progress` avec `{code, etape, erreur}` (au mieux : un broker sans cette route, 404, est ignoré). `/status` pourra les renvoyer (voir `docs/broker.md`). Le skill les affiche.
+- **Antivirus** tiers détecté via SecurityCenter2 : avertissement dans la fenêtre, ligne `ANTIVIRUS` dans le journal avec l'empreinte SHA-256 de `Escale.exe`.
+- **Vérifications de fin de session** (`VERIFICATION : …` dans `C:\escale-log.txt`) : compte `escale-support`, profil, outils Fixit, règle de pare-feu, copie de l'exe, nœud Tailscale.
+- Skill : `Invoke-EscaleScript` (envoi d'un fichier puis exécution, sans limite de ligne de commande), `Invoke-EscaleFixit` renvoie un objet décodé, `Wait-EscaleSession` (`-PollSec`, étape/erreur du client), modèle de compte rendu et règle « ne jamais effacer les journaux » dans `SKILL.md`.
+### Corrigé
+- Panneau d'activité : les blocs ne sont plus rognés (défilement interne, jusqu'à 14 lignes), un code de sortie non nul s'affiche en rouge avec son explication.
+- Nettoyage : nouveaux essais (5 × 2 s) sur les erreurs de partage (os error 32/33), erreurs avec le chemin concerné, échecs écrits dans `C:\escale-log.txt`.
+- `Invoke-Fixit.ps1` : sortie JSON de 7 Mo ramenée à l'essentiel (lecture `.NET` des fichiers, lignes en chaînes simples).
+
 ## [1.3.2] — 2026-12-06
 ### Corrigé
 - Compte temporaire `escale-support` : l'ajout au groupe Administrateurs échouait (« Add-LocalGroupMember : Le jeu de paramètres ne peut pas être résolu ») à cause du passage du groupe par le pipeline. Le groupe est maintenant désigné directement par son SID (`S-1-5-32-544`). Le retour arrière avait bien supprimé le compte créé à l'étape précédente.

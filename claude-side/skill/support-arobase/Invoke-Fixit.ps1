@@ -63,7 +63,8 @@ function Get-FixitLogTail { param([int]$Lines = 60, [long]$FromByte = 0)
         $fs = [IO.File]::Open($Script:FixitLog, 'Open', 'Read', 'ReadWrite')
         try { if ($FromByte -le $fs.Length) { $fs.Seek($FromByte, 'Begin') | Out-Null; $sr = New-Object IO.StreamReader($fs, [Text.Encoding]::UTF8); $all = ($sr.ReadToEnd() -split "`r?`n") } } finally { $fs.Dispose() }
     }
-    return @($all | Select-Object -Last $Lines)
+    # [string] explicite : sinon chaque ligne porte PSPath/ReadCount... et ConvertTo-Json gonfle la sortie (7 Mo constatés).
+    return [string[]]@($all | Select-Object -Last $Lines | ForEach-Object { [string]$_ })
 }
 
 function Invoke-Fixit {
@@ -126,15 +127,24 @@ function Invoke-Fixit {
         } finally { Unregister-ScheduledTask -TaskName $tn -Confirm:$false -ErrorAction SilentlyContinue }
     }
     $sw.Stop()
+    # Lecture .NET directe : une chaîne simple, sans les propriétés PowerShell ajoutées par Get-Content.
+    $stdout = if (Test-Path $out) { [string][IO.File]::ReadAllText($out, [Text.Encoding]::UTF8) } else { '' }
     [pscustomobject]@{
         Mode = $Mode; Method = $used; ExitCode = $code
         ExitMeaning = $(if ($null -eq $code) { 'Pas de code de retour (échec ou délai dépassé)' } else { $Script:ExitMeaning[[int]$code] })
         Seconds = [int]$sw.Elapsed.TotalSeconds
         LogTail = (Get-FixitLogTail -Lines $TailLines -FromByte $logStart)
-        Stdout = $(if (Test-Path $out) { (Get-Content $out -Raw -Encoding UTF8) } else { '' })
-        Stderr = $(if (Test-Path $err) { (Get-Content $err -Raw -Encoding UTF8) } else { '' })
-        Json = $(if (-not $NoJson -and (Test-Path $out)) { try { Get-Content $out -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $null } } else { $null })
+        Stdout = $stdout
+        Stderr = $(if (Test-Path $err) { [string][IO.File]::ReadAllText($err, [Text.Encoding]::UTF8) } else { '' })
+        Json = $(if (-not $NoJson -and $stdout) { try { $stdout | ConvertFrom-Json } catch { $null } } else { $null })
     }
+}
+
+# Sortie compacte à rapatrier côté technicien : le JSON de Fixit (objet) est placé tel quel dans le champ Json.
+function Get-FixitReport { param([Parameter(ValueFromRemainingArguments)]$Rest)
+    $r = Invoke-Fixit @Rest
+    [pscustomobject]@{ Mode = $r.Mode; Method = $r.Method; ExitCode = $r.ExitCode; ExitMeaning = $r.ExitMeaning; Seconds = $r.Seconds
+        Json = $r.Json; LogTail = $r.LogTail; Stderr = $r.Stderr; StdoutIfNotJson = $(if ($r.Json) { '' } else { $r.Stdout }) } | ConvertTo-Json -Depth 20 -Compress
 }
 
 # Exemple de sortie propre pour Claude : JSON compact (le rapport texte = LogTail + Stdout).

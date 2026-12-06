@@ -88,6 +88,13 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
     if !dry() && !sshcfg::valid_authkey(key) { return Err("Ce code de session n'a pas le bon format.".into()); }
     let pubkey = sshcfg::validate_pubkey(&cfg.pubkey)?;
     if load_state().map(|s| s.active).unwrap_or(false) { return Err("Une session est déjà active. Fermez-la d'abord.".into()); }
+    let rest = leftovers();
+    if !rest.is_empty() {
+        journal(&format!("RESTES detectes d'une session precedente : {} ; nettoyage avant de commencer", rest.join(", ")));
+        cleanup();
+        let encore = leftovers();
+        if !encore.is_empty() { return Err(format!("Des restes d'une session précédente n'ont pas pu être supprimés ({}). Contactez le technicien.", encore.join(", "))); }
+    }
     if let Some(j) = ts_json() {
         let b = j["BackendState"].as_str().unwrap_or("");
         if b == "Running" || b == "Starting" {
@@ -117,7 +124,8 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         lock_dir(&work_dir())?;
         save_state(&st);
     }
-    match run_steps(&mut st, &pubkey, key, &user, &host, max, progress) {
+    let prog = |m: &str| { progress(m); crate::report::etape(m); };
+    match run_steps(&mut st, &pubkey, key, &user, &host, max, &prog) {
         Ok(()) => {
             st.active = true;
             if dry() { st.ts_dns = "(simulation)".into(); log("DRYRUN", "[SIMULATION] Afficher le nom du poste et le compte à rebours"); }
@@ -126,6 +134,8 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         }
         Err(e) => {
             error(&format!("Échec au démarrage : {e} — retour arrière."));
+            journal(&format!("ECHEC au demarrage : {}", e.chars().take(300).collect::<String>()));
+            crate::report::erreur(&e);
             if !dry() { cleanup(); }
             Err(e)
         }
@@ -304,8 +314,32 @@ fn attempt(label: &str, f: impl FnOnce() -> Result<(), String>) {
     if dry() { log("DRYRUN", &format!("[SIMULATION] {label}")); return; }
     match f() {
         Ok(()) => info(&format!("Nettoyage OK : {label}")),
-        Err(e) => error(&format!("Nettoyage ÉCHEC ({label}) : {e}")),
+        Err(e) => {
+            error(&format!("Nettoyage ÉCHEC ({label}) : {e}"));
+            journal(&format!("NETTOYAGE ECHEC ({label}) : {}", e.chars().take(300).collect::<String>()));
+        }
     }
+}
+
+/// Comme `attempt`, avec nouvel essai (5 fois, 2 s) quand l'erreur est un partage de fichier (os error 32/33).
+fn attempt_retry(label: &str, mut f: impl FnMut() -> Result<(), String>) {
+    if dry() { log("DRYRUN", &format!("[SIMULATION] {label}")); return; }
+    let mut res = f();
+    for _ in 1..5 {
+        match &res { Err(e) if is_sharing_error(e) => { std::thread::sleep(Duration::from_secs(2)); res = f(); } _ => break }
+    }
+    attempt(label, || res);
+}
+
+/// Restes d'une session précédente (tâche de secours, dossier bin, compte temporaire, règle de pare-feu, bloc sshd_config).
+pub fn leftovers() -> Vec<String> {
+    let mut v = Vec::new();
+    if dry() { return v; }
+    if bin_dir().exists() { v.push(format!("dossier {}", bin_dir().display())); }
+    if read(&sshd_config()).contains(sshcfg::BEGIN) { v.push("bloc Escale dans sshd_config".into()); }
+    let script = format!("$o=@(); if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{$o+='tâche planifiée {TASK}'}};         if(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue){{$o+='règle de pare-feu Escale'}};         $u=Get-LocalUser -Name '{}' -EA SilentlyContinue; if($u -and $u.Description -like '{}*'){{$o+='compte temporaire {}'}}; $o -join [char]10", tempuser::NAME, tempuser::MARK, tempuser::NAME);
+    if let Ok(o) = ps(&script) { v.extend(o.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())); }
+    v
 }
 
 pub fn cleanup() {
@@ -373,11 +407,10 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
     if st.as_ref().map(|s| s.installed_openssh).unwrap_or(false) {
         attempt("désinstallation d'OpenSSH Server (installé par Escale)", || {
             ps("Remove-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null").map(|_| ())?;
-            let _ = fs::remove_dir_all(ssh_dir());
-            Ok(())
+            remove_dir_retry(&ssh_dir())
         });
     }
-    attempt("suppression des fichiers temporaires", || { let _ = fs::remove_dir_all(tmp_dir()); let _ = fs::remove_dir_all(tools_dir()); let _ = fs::remove_file(activity_log()); Ok(()) });
+    attempt_retry("suppression des fichiers temporaires", || { remove_dir_retry(&tmp_dir())?; remove_dir_retry(&tools_dir())?; let _ = fs::remove_file(activity_log()); Ok(()) });
     attempt("suppression de l'état de session", || { let _ = fs::remove_file(state_file()); Ok(()) });
     attempt("suppression de la copie de secours de l'exe", || {
         let running_from_bin = std::env::current_exe().map(|p| p.starts_with(bin_dir())).unwrap_or(false);
@@ -390,6 +423,7 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
     });
     info("Nettoyage : terminé. (Le journal session.log est conservé.)");
     journal("TERMINEE - acces supprime, poste nettoye");
+    crate::report::end_report();
     if !dry() { let _ = fs::remove_file(&lock); }
     // Dernière étape : si le nettoyage tourne DANS la tâche, la supprimer l'interrompt (tout le reste est déjà fait).
     attempt("suppression de la tâche planifiée de secours", || ps(&format!("if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}")).map(|_| ()));

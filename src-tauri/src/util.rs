@@ -110,6 +110,23 @@ pub fn ps(script: &str) -> Result<String, String> {
     }
 }
 
+/// Erreur de partage Windows (fichier utilisé par un autre processus : os error 32/33) : on peut réessayer.
+pub fn is_sharing_error(e: &str) -> bool {
+    e.contains("os error 32") || e.contains("os error 33") || e.contains("utilisé par un autre processus") || e.contains("being used by another process")
+}
+/// Supprime un dossier en réessayant (5 fois, 2 s) sur les erreurs de partage ; l'erreur finale indique l'opération et le chemin.
+pub fn remove_dir_retry(p: &std::path::Path) -> Result<(), String> {
+    if !p.exists() { return Ok(()); }
+    let mut last = String::new();
+    for i in 0..5 {
+        match fs::remove_dir_all(p) {
+            Ok(()) => return Ok(()),
+            Err(e) => { last = e.to_string(); if !is_sharing_error(&last) || i == 4 { break; } std::thread::sleep(std::time::Duration::from_secs(2)); }
+        }
+    }
+    Err(format!("suppression du dossier {} impossible : {last}", p.display()))
+}
+
 /// Lance un exécutable (sans fenêtre). Renvoie (code, sortie).
 pub fn run(exe: &PathBuf, args: &[&str]) -> Result<(i32, String), String> {
     let out = Command::new(exe).args(args).creation_flags(CREATE_NO_WINDOW).output().map_err(|e| format!("{} : {e}", exe.display()))?;
@@ -166,6 +183,8 @@ pub fn lock_file(p: &PathBuf) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn erreurs_de_partage() { assert!(is_sharing_error("x (os error 32)")); assert!(!is_sharing_error("os error 5")); }
     #[test]
     fn nettoie_le_clixml() {
         let s = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">Start-Service : Impossible de démarrer le service._x000D__x000A_</S><S S=\"Error\">Au caractère Ligne:1 : 241_x000D__x000A_</S></Objs>";

@@ -34,6 +34,9 @@ Le poste du client s'appelle sur le tailnet **`escale-<code>`** : le technicien,
 ### `POST /status` (technicien, authentifié)
 Corps : `{ "code": "482913" }`. Réponse : `{ "state": "waiting" }` (code créé, pas encore utilisé), `{ "state": "connected", "user": "AzureAD\Jean", "computer": "escale-482913" }` ou `{ "state": "unknown" }`. Sert au skill à attendre la validation du client et à connaître le compte SSH.
 
+### `POST /progress` (client Escale ≥ 1.4, anonyme, facultatif)
+Corps : `{ "code": "482913", "etape": "Connexion au réseau sécurisé Arobase…", "erreur": "" }` (texte filtré, 200 caractères). Le broker retient la dernière étape et la dernière erreur du code et les ajoute à la réponse de `/status` (`etape`, `erreur`). Rétrocompatible : un broker sans cette route répond 404, ignoré par le client ; un `/status` sans ces champs reste lisible par le skill. **À ajouter au workflow n8n** (non fait à ce jour).
+
 | Code | Sens | Message affiché au client |
 |---|---|---|
 | 404 | code inconnu ou expiré | « Code inconnu ou expiré. Redemandez un code au technicien. » |
