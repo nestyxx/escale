@@ -20,7 +20,7 @@ if(Get-LocalUser -Name $u -EA SilentlyContinue){{ throw "Un compte local '$u' ex
 $p = -join ((1..3) | ForEach-Object {{ [guid]::NewGuid().ToString('N') }}); $p = $p + 'Aa1!'
 New-LocalUser -Name $u -Password (ConvertTo-SecureString $p -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword -Description '{DESCRIPTION}' | Out-Null
 $p = $null
-Get-LocalGroup -SID 'S-1-5-32-544' | Add-LocalGroupMember -Member $u
+Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $u
 New-Item -Path '{HIDE_KEY}' -Force | Out-Null
 New-ItemProperty -Path '{HIDE_KEY}' -Name $u -Value 0 -PropertyType DWord -Force | Out-Null"#)
 }
@@ -49,6 +49,8 @@ mod tests {
         assert!(s.contains("existe déjà") && s.contains("S-1-5-32-544") && s.contains(MARK));
         assert!(!s.contains("Write-Output") && !s.contains("Write-Host")); // le mot de passe n'est jamais affiché
         assert!(s.contains("$p = $null"));
+        // `Get-LocalGroup … | Add-LocalGroupMember` échoue (« jeu de paramètres ne peut pas être résolu ») : forme par SID obligatoire
+        assert!(s.contains("Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $u") && !s.contains("Get-LocalGroup"));
     }
     #[test]
     fn la_description_respecte_la_limite_de_windows() {

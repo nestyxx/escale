@@ -2,6 +2,10 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.3.2] — 2026-12-06
+### Corrigé
+- Compte temporaire `escale-support` : l'ajout au groupe Administrateurs échouait (« Add-LocalGroupMember : Le jeu de paramètres ne peut pas être résolu ») à cause du passage du groupe par le pipeline. Le groupe est maintenant désigné directement par son SID (`S-1-5-32-544`). Le retour arrière avait bien supprimé le compte créé à l'étape précédente.
+
 ## [1.3.1] — 2026-12-06
 ### Corrigé
 - Création du compte temporaire `escale-support` : Windows refusait la description du compte (76 caractères, 48 au maximum) et la session s'arrêtait avec « Impossible de valider l'argument sur le paramètre Description ». La description fait maintenant 42 caractères ; un test vérifie la limite. Le retour arrière avait bien nettoyé le poste.
