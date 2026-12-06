@@ -2,6 +2,11 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.1.2] — 2026-12-06
+### Corrigé
+- Les clés d'hôte SSH générées par Escale (1.1.1) recevaient un droit pour l'utilisateur courant et sshd refusait alors de démarrer (« Impossible de démarrer le service OpenSSH SSH Server »). Leurs droits sont désormais ramenés à SYSTEM et Administrateurs, y compris pour des clés déjà créées par la 1.1.1.
+- Les erreurs PowerShell (format CLIXML) s'affichent désormais en clair dans la fenêtre et dans `session.log`.
+
 ## [1.1.1] — 2026-12-06
 ### Corrigé
 - Sur un poste où OpenSSH Server était installé mais n'avait jamais démarré, l'autorisation échouait avec « sshd_config invalide : sshd: no hostkeys available ». Escale génère désormais les clés d'hôte (`ssh-keygen -A`) avant de valider la configuration.

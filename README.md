@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.1.1.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
+> **État : version 1.1.2.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
 
 ## Transparence pour le client
 
@@ -151,6 +151,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.0.0** : release publique signée (broker n8n, skill `support-arobase`, fenêtre avec voyant d'état).
 - **1.1.0** : panneau des commandes du technicien en direct, historique `C:\escale-log.txt`, nouvelle icône.
 - **1.1.1** : correctif « no hostkeys available » sur un poste où OpenSSH Server n'avait jamais démarré.
+- **1.1.2** : correctif des droits des clés d'hôte SSH (sshd refusait de démarrer) et messages d'erreur PowerShell lisibles.
 - Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
 
 ## Soutenir mes projets

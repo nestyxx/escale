@@ -106,7 +106,7 @@ pub fn ps(script: &str) -> Result<String, String> {
         .map_err(|e| format!("PowerShell introuvable : {e}"))?;
     let so = String::from_utf8_lossy(&out.stdout).trim().to_string();
     if out.status.success() { Ok(so) } else {
-        Err(mask(&format!("{} {}", String::from_utf8_lossy(&out.stderr).trim(), so).trim().to_string()))
+        Err(mask(&clean_clixml(&format!("{} {}", String::from_utf8_lossy(&out.stderr).trim(), so).trim().to_string())))
     }
 }
 
@@ -122,6 +122,42 @@ pub fn lock_dir(p: &PathBuf) -> Result<(), String> {
     let (c, o) = run(&PathBuf::from("icacls.exe"), &[&p.to_string_lossy(), "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"])?;
     if c == 0 { Ok(()) } else { Err(format!("icacls : {o}")) }
 }
+/// Clés d'hôte privées créées par `ssh-keygen -A` : sshd refuse de démarrer si une autre entrée que SYSTEM et
+/// Administrateurs figure dans leurs droits (ssh-keygen ajoute l'utilisateur courant). On repart des droits hérités,
+/// on met Administrateurs propriétaire, puis on ne laisse que SYSTEM et Administrateurs.
+pub fn fix_hostkey_perms(dir: &PathBuf) -> Result<(), String> {
+    for e in std::fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with("ssh_host_") && n.ends_with("_key") {
+            let p = e.path().to_string_lossy().to_string();
+            let _ = run(&PathBuf::from("icacls.exe"), &[&p, "/reset"])?;
+            let _ = run(&PathBuf::from("icacls.exe"), &[&p, "/setowner", "*S-1-5-32-544"])?;
+            lock_file(&e.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Rend lisible une erreur PowerShell sérialisée en CLIXML (« #< CLIXML <Objs…> »).
+pub fn clean_clixml(s: &str) -> String {
+    if !s.contains("#< CLIXML") { return s.to_string(); }
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find("<S S=\"Error\">") {
+        rest = &rest[i + 13..];
+        let end = rest.find("</S>").unwrap_or(rest.len());
+        out.push_str(&rest[..end]);
+        rest = &rest[end..];
+    }
+    let t = out
+        .replace("_x000D__x000A_", " ").replace("_x000D_", "").replace("_x000A_", " ")
+        .replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"").replace("&apos;", "'");
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    // on garde la première phrase utile (le reste n'est que la position dans le script)
+    let t = t.split(" Au caractère").next().unwrap_or(&t).split(" At line:").next().unwrap_or(&t).trim().to_string();
+    if t.is_empty() { s.to_string() } else { t }
+}
+
 pub fn lock_file(p: &PathBuf) -> Result<(), String> {
     let (c, o) = run(&PathBuf::from("icacls.exe"), &[&p.to_string_lossy(), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"])?;
     if c == 0 { Ok(()) } else { Err(format!("icacls : {o}")) }
@@ -130,6 +166,12 @@ pub fn lock_file(p: &PathBuf) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nettoie_le_clixml() {
+        let s = "#< CLIXML\n<Objs Version=\"1.1.0.1\"><S S=\"Error\">Start-Service : Impossible de démarrer le service._x000D__x000A_</S><S S=\"Error\">Au caractère Ligne:1 : 241_x000D__x000A_</S></Objs>";
+        assert_eq!(clean_clixml(s), "Start-Service : Impossible de démarrer le service.");
+        assert_eq!(clean_clixml("erreur simple"), "erreur simple");
+    }
     #[test]
     fn masque_les_cles_tailscale() {
         let m = mask("up --auth-key=tskey-auth-kABC123-XYZ789 fin");

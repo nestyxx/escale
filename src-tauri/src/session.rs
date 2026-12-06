@@ -274,6 +274,8 @@ Start-Service Tailscale -EA SilentlyContinue
             let (c, o) = run(&keygen, &["-A"])?;
             if c != 0 { return Err(format!("génération des clés d'hôte SSH impossible : {o}")); }
         }
+        // Toujours (idempotent) : des clés créées par une version précédente peuvent avoir des droits trop larges.
+        fix_hostkey_perms(&ssh_dir())?;
         let (c, o) = run(&sshd_exe(), &["-t"])?;
         if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
         ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
