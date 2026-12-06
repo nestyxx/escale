@@ -2,6 +2,14 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.2.0] — 2026-12-06
+### Corrigé
+- **Compte avec majuscules refusé par sshd** : sshd Windows calcule le nom du compte en minuscules et compare `AllowUsers` à la lettre près (vérifié dans le code de Windows OpenSSH). Escale écrivait le nom tel quel (`AzureAD\Prenom`), qui ne correspondait donc jamais. Le motif est désormais en minuscules ; les noms avec espace sont mis entre guillemets et `@` devient `?` (conseil Microsoft).
+### Ajouté
+- Le broker (`/status`) renvoie au technicien la forme exacte du login SSH : nom court pour un compte local, `DOMAINE\nom` pour un domaine ou `AzureAD\nom`. Le skill `support-arobase` l'utilise tel quel et, en cas de refus d'authentification, s'arrête avec un message clair au lieu d'insister pendant 10 minutes.
+- Diagnostic : `C:\escale-log.txt` note le type de compte détecté, le motif `AllowUsers` écrit et l'état de sshd. Pendant la session, Escale lit le journal « OpenSSH/Operational » ; chaque refus d'authentification (« SSH REFUS ») est noté et affiché dans la fenêtre du client.
+- Avertissement dans la fenêtre pour un compte Microsoft Entra ID (Microsoft indique que Windows OpenSSH ne le prend pas en charge) : le cas reste non validé sur un poste réel.
+
 ## [1.1.2] — 2026-12-06
 ### Corrigé
 - Les clés d'hôte SSH générées par Escale (1.1.1) recevaient un droit pour l'utilisateur courant et sshd refusait alors de démarrer (« Impossible de démarrer le service OpenSSH SSH Server »). Leurs droits sont désormais ramenés à SYSTEM et Administrateurs, y compris pour des clés déjà créées par la 1.1.1.

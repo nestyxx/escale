@@ -36,13 +36,10 @@ pub fn get_session_credentials(base: &Config, broker_url: &str, code: &str) -> R
     }
 }
 
-/// Compte Windows qui lance Escale, sous la forme de la connexion SSH : `nom` (compte local) ou `DOMAINE\nom`.
+/// Compte Windows qui lance Escale, sous la forme exacte du login SSH : `nom` (compte local) ou « DOMAINE\nom » (domaine, AzureAD).
+/// Le broker le renvoie tel quel au technicien dans `/status` (champ `user`).
 fn account_name() -> String {
-    let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
-    let dom = std::env::var("USERDOMAIN").unwrap_or_default();
-    let usr = std::env::var("USERNAME").unwrap_or_default();
-    let full = if dom.is_empty() || dom.eq_ignore_ascii_case(&pc) { usr } else { format!("{dom}\\{usr}") };
-    full.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '\\' | ' ' | '@' | '-')).take(80).collect()
+    crate::account::current().login.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '\\' | ' ' | '@' | '-')).take(80).collect()
 }
 
 fn pc_name() -> String {

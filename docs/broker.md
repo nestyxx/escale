@@ -24,7 +24,7 @@ Réponse `200` : `{ "code": "482913", "expiresInSeconds": 900 }`
 Actions du broker : génère un code aléatoire à 6 chiffres (CSPRNG) non déjà actif ; stocke `{code, sshPublicKey, maxMinutes, expiresAt}` pendant 15 min. **Aucune clé Tailscale n'est stockée** : elle est créée à l'échange, au dernier moment.
 
 ### `POST /redeem` (client, anonyme)
-Corps : `{ "code": "482913", "host": "DESKTOP-ABC123", "user": "AzureAD\Jean" }` (`host` : nom du PC, `[A-Za-z0-9-]`, pour l'audit ; `user` : compte Windows qui lance Escale, caractères filtrés, pour que le technicien sache sous quel compte se connecter).
+Corps : `{ "code": "482913", "host": "DESKTOP-ABC123", "user": "AzureAD\Jean" }` (`host` : nom du PC, `[A-Za-z0-9-]`, pour l'audit ; `user` : forme exacte du login SSH du compte Windows qui lance Escale — nom court pour un compte local, `DOMAINE\nom` pour un domaine ou AzureAD ; caractères filtrés ; le technicien l'utilise tel quel avec `ssh -l`).
 
 Réponse `200` : `{ "authKey": "tskey-auth-…", "sshPublicKey": "ssh-ed25519 AAAA…", "maxMinutes": 120 }`
 Le code est **supprimé dès l'échange** (usage unique). Au même moment, le broker crée via l'API Tailscale une clé d'auth **à usage unique, éphémère, pré-approuvée, avec le tag `tag:support-client`, valable 5 min**, et la renvoie.

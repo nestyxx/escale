@@ -18,6 +18,7 @@ button { margin-top:auto; padding:10px; border:0; border-radius:6px; font:inheri
 .danger { background:transparent; color:#c5221f; border:1px solid #c5221f; }
 button:disabled { opacity:.5; cursor:default; }
 .err { color:#c5221f; margin:8px 0 0; font-size:12px; }
+.warn { color:var(--fg); background:rgba(232,140,30,.14); border:1px solid rgba(232,140,30,.55); border-radius:6px; padding:7px 9px; margin:0 0 10px; font-size:12px; line-height:1.4; }
 .name { margin:6px 0; padding:12px 8px; background:transparent; border:1px dashed var(--acc); color:var(--fg); font:600 15px Consolas, monospace; word-break:break-all; user-select:text; }
 .count { color:var(--mut); text-align:center; margin:0 0 12px; font-variant-numeric:tabular-nums; }
 .bar { height:4px; background:var(--bd); border-radius:2px; overflow:hidden; margin-top:8px; }

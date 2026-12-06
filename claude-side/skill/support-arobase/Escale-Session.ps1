@@ -47,18 +47,29 @@ function Wait-EscaleSession {
       $st = Invoke-RestMethod -Uri ($c.brokerUrl.TrimEnd('/') + '/status') -Method Post -ContentType 'application/json' `
               -Headers @{ Authorization = "Bearer $($c.token)" } -Body (@{ code = $Session.Code } | ConvertTo-Json -Compress) -TimeoutSec 15
     } catch { $st = $null }
-    if ($st -and $st.state -eq 'connected' -and $st.user) { $user = $st.user; break }
+    # `login` = forme exacte du login SSH (nom court pour un compte local, DOMAINE\nom pour un domaine ou AzureAD) ; `user` = même valeur, anciens clients.
+    if ($st -and $st.state -eq 'connected') { $l = if ($st.login) { $st.login } else { $st.user }; if ($l) { $user = $l; break } }
     if ($st -and $st.state -eq 'unknown') { throw "Code inconnu ou expiré : en recréer un." }
     Start-Sleep -Seconds 4
   }
   if (-not $user) { throw "Le client n'a pas validé le code à temps." }
   $Session | Add-Member -NotePropertyName User -NotePropertyValue $user -Force
+  $refus = 0; $dernier = ''
   while ((Get-Date) -lt $fin) {
     $o = Invoke-EscaleSsh $Session 'hostname'
     if ($LASTEXITCODE -eq 0) { return ($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }) -join "`n" }
+    $dernier = (($o | Where-Object { $_ -notmatch 'quantum|upgraded|openssh.com' }) -join ' ').Trim()
+    # Refus d'authentification (et non réseau pas prêt) : inutile d'insister pendant 10 minutes.
+    if ($dernier -match 'Permission denied|Connection reset|Connection closed|too many authentication') { $refus++ } else { $refus = 0 }
+    if ($refus -ge 3) {
+      throw ("Le poste répond mais refuse l'authentification SSH (login essayé : '$user'). Dernier message : $dernier`n" +
+             "Pistes : (1) compte Microsoft Entra ID (AzureAD\...) : Windows OpenSSH ne le prend pas officiellement en charge ; " +
+             "(2) demander au client le contenu des lignes « SSH REFUS » de C:\escale-log.txt ; " +
+             "(3) ne pas insister avec d'autres formes de login : décider avec Alexandre.")
+    }
     Start-Sleep -Seconds 4
   }
-  throw "Le poste du client ne répond pas en SSH (Tailscale pas encore connecté ?)."
+  throw "Le poste du client ne répond pas en SSH (Tailscale pas encore connecté ?). Dernier message : $dernier"
 }
 
 function Invoke-EscaleRemote {

@@ -62,7 +62,9 @@ Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si ins
 - [ ] `session.log` conservé, sans secret.
 
 ## 7. Cas limites
-- [ ] Compte Entra ID (`AzureAD\prenom`) / domaine : `AllowUsers` accepte-t-il le format ? Sinon `--allow-user`.
+- [ ] Compte local avec majuscules (`Prenom`) : connexion OK (motif `AllowUsers` en minuscules).
+- [ ] Compte de domaine (`DOMAINE\nom`) : connexion OK avec le login renvoyé par `/status`.
+- [ ] Compte Entra ID (`AzureAD\prenom`) : noter le résultat ; en cas de refus, vérifier l'avertissement dans la fenêtre et les lignes « SSH REFUS » de `C:\escale-log.txt`. Windows OpenSSH ne prend pas officiellement en charge ce type de compte.
 - [ ] Proxy d'entreprise / pas d'accès à `pkgs.tailscale.com` → message clair + repli winget.
 - [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : repli (clé en argument, avertissement journalisé).
 - [ ] Antivirus / SmartScreen sur l'exe non signé (voir README, signature).

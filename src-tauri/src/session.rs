@@ -1,5 +1,5 @@
 //! Cycle de vie d'une session : démarrage (avec retour arrière) et nettoyage idempotent.
-use crate::{sshcfg, util::*};
+use crate::{account, sshcfg, util::*};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -28,6 +28,9 @@ pub struct State {
     pub ts_dns: String,
     pub ts_ip: String,
     pub allow_user: String,
+    /// Forme du login à saisir par le technicien et type de compte (affichage et journal).
+    pub login: String,
+    pub account_kind: String,
     pub active: bool,
 }
 
@@ -89,21 +92,21 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
             return Err("Tailscale est déjà connecté à un autre réseau sur ce poste. Arrêt pour ne pas le perturber : contactez le technicien.".into());
         }
     }
-    let user = match &cfg.allow_user {
-        Some(u) if !u.is_empty() => u.clone(),
-        _ => {
-            let n = ps("[Security.Principal.WindowsIdentity]::GetCurrent().Name")?;
-            let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
-            match n.split_once('\\') { Some((d, u)) if d.eq_ignore_ascii_case(&pc) => u.to_string(), _ => n }
-        }
+    let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let acct = match &cfg.allow_user {
+        Some(u) if !u.is_empty() => account::parse(u, &pc),
+        _ => account::current(),
     };
+    let user = acct.allow_users(); // motif AllowUsers : noms en minuscules, comme les calcule sshd
     let host = match cfg.host.as_deref() {
         Some(h) if !h.is_empty() && h.len() <= 40 && h.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => h.to_string(),
         _ => hostname(),
     };
     let max = cfg.max_minutes.clamp(5, 480);
-    let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), ts_hostname: host.clone(), ..Default::default() };
+    let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), login: acct.login.clone(), account_kind: acct.kind_label().to_string(), ts_hostname: host.clone(), ..Default::default() };
     info(&format!("Début de session : durée max {max} min, compte SSH '{user}', hôte '{host}'."));
+    info(&format!("Compte détecté : {} ; login à saisir par le technicien : '{}' ; motif AllowUsers écrit : '{user}'.", acct.kind_label(), acct.login));
+    journal(&format!("COMPTE detecte : {} ; login technicien '{}' ; AllowUsers '{user}'", acct.kind_label(), acct.login));
 
     if dry() {
         log("DRYRUN", &format!("[SIMULATION] Créer {} (accès SYSTEM + Administrateurs) et state.json", work_dir().display()));
@@ -278,7 +281,10 @@ Start-Service Tailscale -EA SilentlyContinue
         fix_hostkey_perms(&ssh_dir())?;
         let (c, o) = run(&sshd_exe(), &["-t"])?;
         if c != 0 { return Err(format!("sshd_config invalide : {o}")); }
-        ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())
+        ps("Set-Service sshd -StartupType Manual; if((Get-Service sshd).Status -eq 'Running'){ Restart-Service sshd -Force } else { Start-Service sshd }; if((Get-Service sshd).Status -ne 'Running'){throw 'sshd ne démarre pas.'}").map(|_| ())?;
+        info(&format!("sshd démarré : écoute {ip}:22, AllowUsers {user}."));
+        journal(&format!("SSHD demarre : ecoute {ip}:22 ; AllowUsers {user} ; cle posee dans administrators_authorized_keys"));
+        Ok(())
     })
 }
 

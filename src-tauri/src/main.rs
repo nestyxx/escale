@@ -1,6 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 //! Escale : petite fenêtre fixe (nom + code à donner au technicien) ; --cleanup / --dry-run en ligne de commande.
+mod account;
 mod credentials;
+mod diag;
 mod session;
 mod sshcfg;
 mod util;
@@ -21,7 +23,7 @@ struct Shared {
 type Sh = Arc<Shared>;
 
 #[derive(Serialize)]
-struct Info { name: String, ip: String, ends_at_ms: i64, code: String }
+struct Info { name: String, ip: String, ends_at_ms: i64, code: String, notice: String }
 
 fn emit(app: &tauri::AppHandle, ev: &str, msg: &str) { let _ = app.emit(ev, msg.to_string()); }
 
@@ -34,12 +36,20 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
         session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
     }).await.map_err(|e| e.to_string())??;
     let short = st.ts_hostname.strip_prefix("escale-").unwrap_or("").to_string();
-    let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms, code: short };
+    let notice = if st.account_kind.contains("Entra") {
+        "Compte Microsoft Entra ID détecté : Windows ne prend pas officiellement en charge la connexion SSH avec ce type de compte. Si le technicien n'arrive pas à se connecter, prévenez-le : une autre méthode sera utilisée.".to_string()
+    } else { String::new() };
+    if !notice.is_empty() { util::warn(&notice); util::journal(&format!("AVERTISSEMENT : {notice}")); }
+    let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms, code: short, notice };
     *sh.active.lock().unwrap() = Some(st);
     // Surveillance : expiration, ou nettoyage fait par la tâche de secours
     let shared = sh.inner().clone();
+    let mut watcher = diag::Watcher::new();
+    let mut tick = 0u32;
     std::thread::spawn(move || loop {
         std::thread::sleep(std::time::Duration::from_secs(2));
+        tick += 1;
+        if tick % 6 == 0 { for why in watcher.poll() { emit(&app, "warning", &format!("Le technicien ne parvient pas à se connecter : {why}")); } }
         let ends = match shared.active.lock().unwrap().as_ref() { Some(s) => s.expires_ms, None => return };
         if session::now_ms() >= ends {
             end(&shared, &app, "La durée maximale est atteinte. La session est terminée et votre poste est nettoyé.");

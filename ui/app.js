@@ -56,6 +56,8 @@ function ended(msg) {
 
 listen("progress", (e) => { $("progress").textContent = e.payload; });
 listen("ended", (e) => ended(e.payload));
+listen("warning", (e) => addWarn(e.payload));
+function addWarn(t) { const w = $("live-warn"); const cur = w.hidden ? [] : w.textContent.split("\n"); if (!cur.includes(t)) cur.push(t); w.textContent = cur.join("\n"); w.style.whiteSpace = "pre-line"; w.hidden = false; }
 
 $("go").addEventListener("click", async () => {
   $("err").hidden = true;
@@ -75,6 +77,8 @@ $("go").addEventListener("click", async () => {
     }
     endsAt = info.ends_at_ms;
     tick(); timer = setInterval(tick, 1000);
+    $("live-warn").hidden = true; $("live-warn").textContent = "";
+    if (info.notice) addWarn(info.notice);
     show("v-live");
     setStatus("on", "Connecté");
     startAct();

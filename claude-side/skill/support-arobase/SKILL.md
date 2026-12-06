@@ -12,7 +12,7 @@ Prérequis côté technicien : Tailscale installé et connecté au tailnet Aroba
 ## 1. Ouvrir la session
 1. Demande (ou note) **le problème décrit par le client** : c'est le point de départ du diagnostic.
 2. `$s = New-EscaleSession` → affiche **le code à 6 chiffres** au technicien : il le dicte au client (valable 15 min, usage unique). Rappelle au client : lancer Escale.exe, taper le code, cliquer « Autoriser ».
-3. `Wait-EscaleSession $s` : attend la validation du client, récupère le compte Windows et attend le SSH. Si ça échoue : code expiré (en refaire un), Tailscale du technicien non connecté, ou client qui n'a pas validé.
+3. `Wait-EscaleSession $s` : attend la validation du client, récupère le compte Windows et attend le SSH. Le login SSH utilisé est celui que le poste client annonce (`login` : nom court pour un compte local, `DOMAINE\nom` pour un domaine ou AzureAD) : ne le devine pas. Si ça échoue : code expiré (en refaire un), Tailscale du technicien non connecté, client qui n'a pas validé, ou **authentification refusée** (message explicite) : sur un compte Microsoft Entra ID, Windows OpenSSH n'est pas officiellement pris en charge ; demande au client de lire les lignes « SSH REFUS » de `C:\escale-log.txt` (la fenêtre d'Escale l'avertit aussi) et n'essaie pas d'autres formes de login en boucle.
 
 ## 2. Comprendre avant d'agir (lecture seule)
 Sur le poste client, via `Invoke-EscaleRemote $s -Script '…'` :

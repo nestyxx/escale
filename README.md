@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.1.2.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées), comptes Entra ID.
+> **État : version 1.2.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
 
 ## Transparence pour le client
 
@@ -141,7 +141,8 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 | Il reste quelque chose après la session | `Escale.exe --cleanup` (idempotent) puis lire `session.log` |
 
 ## Limites connues
-- Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par `Add-WindowsCapability`, lente ou bloquée derrière WSUS), format `AllowUsers` des comptes Entra ID/domaine, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
+- **Comptes Microsoft Entra ID (ex-Azure AD)** : la documentation Microsoft de Windows OpenSSH précise que l'authentification par un compte Entra ID n'est pas prise en charge. Escale écrit malgré tout le bon nom de compte, avertit le client dans la fenêtre si un compte `AzureAD\…` est détecté, et note chaque refus de sshd dans `C:\escale-log.txt` (lignes « SSH REFUS »). Si la connexion échoue, une autre méthode d'accès doit être choisie : le cas n'est pas validé sur un poste réel.
+- Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par `Add-WindowsCapability`, lente ou bloquée derrière WSUS), comptes de domaine Active Directory, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
 - Sur les postes clients, la politique d'exécution PowerShell est souvent « Restricted » : lancez toujours les scripts avec `powershell -ExecutionPolicy Bypass`.
 - Fixit, lancé en session SSH (session 0, sans bureau), fonctionne avec `--silencieux --json` (testé sur la 2.3.0).
 - Si Escale est lancé depuis sa copie de secours, un dossier peut subsister (sans danger, verrouillé).
@@ -152,6 +153,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.1.0** : panneau des commandes du technicien en direct, historique `C:\escale-log.txt`, nouvelle icône.
 - **1.1.1** : correctif « no hostkeys available » sur un poste où OpenSSH Server n'avait jamais démarré.
 - **1.1.2** : correctif des droits des clés d'hôte SSH (sshd refusait de démarrer) et messages d'erreur PowerShell lisibles.
+- **1.2.0** : nom de compte SSH écrit en minuscules (comme le calcule sshd : un compte avec majuscules était refusé), login exact renvoyé au technicien, journal des refus SSH et avertissement dans la fenêtre (comptes Entra ID).
 - Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
 
 ## Soutenir mes projets
