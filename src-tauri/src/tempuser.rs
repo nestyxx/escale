@@ -28,12 +28,20 @@ New-ItemProperty -Path '{HIDE_KEY}' -Name $u -Value 0 -PropertyType DWord -Force
 pub fn remove_script() -> String {
     format!(
 r#"$u='{NAME}'
+$d = Join-Path $env:SystemDrive "Users\$u"
 $x = Get-LocalUser -Name $u -EA SilentlyContinue
-if($x -and $x.Description -like '{MARK}*'){{
-  Get-CimInstance Win32_UserProfile -EA SilentlyContinue | Where-Object {{ $_.SID -eq $x.SID.Value }} | ForEach-Object {{ try {{ Remove-CimInstance -InputObject $_ -EA Stop }} catch {{ }} }}
-  Remove-LocalUser -SID $x.SID
-  Remove-ItemProperty -Path '{HIDE_KEY}' -Name $u -EA SilentlyContinue
-  $d = Join-Path $env:SystemDrive "Users\$u"; if(Test-Path $d){{ Remove-Item -LiteralPath $d -Recurse -Force -EA SilentlyContinue }}
+if($x -and $x.Description -notlike '{MARK}*'){{
+  # Compte du même nom qu'Escale n'a pas créé : on n'y touche pas.
+}} elseif($x -or (Test-Path -LiteralPath $d)){{
+  # 1. fermer ce qui tourne encore sous ce compte (un profil chargé ne se supprime pas), décharger sa ruche
+  Get-Process -IncludeUserName -EA SilentlyContinue | Where-Object {{ $_.UserName -like '*\$u' }} | Stop-Process -Force -EA SilentlyContinue
+  Start-Sleep -Seconds 2
+  if($x){{ & reg.exe unload "HKU\$($x.SID.Value)" 2>&1 | Out-Null }}
+  # 2. profil Windows (ruche, dossier), 3. compte, 4. dossier restant (5 essais)
+  if($x){{ Get-CimInstance Win32_UserProfile -EA SilentlyContinue | Where-Object {{ $_.SID -eq $x.SID.Value }} | ForEach-Object {{ try {{ Remove-CimInstance -InputObject $_ -EA Stop }} catch {{ }} }} }}
+  if($x){{ Remove-LocalUser -SID $x.SID; Remove-ItemProperty -Path '{HIDE_KEY}' -Name $u -EA SilentlyContinue }}
+  for($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $d); $i++){{ Remove-Item -LiteralPath $d -Recurse -Force -EA SilentlyContinue; if(Test-Path -LiteralPath $d){{ Start-Sleep -Seconds 2 }} }}
+  if(Test-Path -LiteralPath $d){{ throw "Profil non supprimé ($d) : des fichiers sont encore utilisés. Compte supprimé : $(-not (Get-LocalUser -Name $u -EA SilentlyContinue))." }}
 }}"#)
 }
 
@@ -61,7 +69,10 @@ mod tests {
     #[test]
     fn la_suppression_ne_vise_que_le_compte_marque() {
         let s = remove_script();
-        assert!(s.contains("-like 'Compte temporaire Escale*'") && s.contains("Remove-LocalUser -SID"));
+        assert!(s.contains("-notlike 'Compte temporaire Escale*'") && s.contains("Remove-LocalUser -SID"));
+        // le profil est supprimé même si le compte n'existe plus (reprise après un échec) ; l'échec n'est jamais muet
+        assert!(s.contains("Test-Path -LiteralPath $d") && s.contains("throw \"Profil non supprimé"));
+        assert!(s.contains("Stop-Process") && s.contains("reg.exe unload"));
         assert!(!s.contains("-Name 'Administrateur"));
     }
 }

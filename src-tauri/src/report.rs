@@ -47,7 +47,7 @@ pub fn note_antivirus() -> Option<String> {
     let h = sha256_exe();
     journal(&format!("ANTIVIRUS detecte : {} ; SHA-256 de Escale.exe : {h}", av.join(", ")));
     info(&format!("Antivirus détecté : {}", av.join(", ")));
-    Some(format!("Antivirus détecté ({}). S'il bloque une étape, autorisez Escale dans ce logiciel ou prévenez le technicien. Empreinte SHA-256 de Escale.exe : {h}", av.join(", ")))
+    Some(format!("Antivirus détecté ({}). S'il bloque une étape, autorisez Escale dans ce logiciel ou prévenez le technicien.", av.join(", ")))
 }
 
 /// Vérifications de fin de session : ce qui doit avoir disparu, une ligne chacune dans le journal.

@@ -141,11 +141,30 @@ function Invoke-Fixit {
 }
 
 # Sortie compacte à rapatrier côté technicien : le JSON de Fixit (objet) est placé tel quel dans le champ Json.
-function Get-FixitReport { param([Parameter(ValueFromRemainingArguments)]$Rest)
-    $r = Invoke-Fixit @Rest
+# Paramètres NOMMÉS (jamais de tableau splatté : « -Mode Diagnostic » serait lié comme deux valeurs positionnelles).
+function Get-FixitReport {
+    [CmdletBinding()]
+    param(
+        [ValidateSet('Diagnostic', 'Problemes', 'Lister', 'Action')][string]$Mode = 'Diagnostic',
+        [string]$ActionId,
+        [switch]$Simulation,
+        [int]$TimeoutSec = 600,
+        [int]$TailLines = 60
+    )
+    $p = @{ Mode = $Mode; TimeoutSec = $TimeoutSec; TailLines = $TailLines }
+    if ($ActionId) { $p['ActionId'] = $ActionId }
+    if ($Simulation) { $p['Simulation'] = $true }
+    $r = Invoke-Fixit @p
     [pscustomobject]@{ Mode = $r.Mode; Method = $r.Method; ExitCode = $r.ExitCode; ExitMeaning = $r.ExitMeaning; Seconds = $r.Seconds
         Json = $r.Json; LogTail = $r.LogTail; Stderr = $r.Stderr; StdoutIfNotJson = $(if ($r.Json) { '' } else { $r.Stdout }) } | ConvertTo-Json -Depth 20 -Compress
 }
 
-# Exemple de sortie propre pour Claude : JSON compact (le rapport texte = LogTail + Stdout).
-function Invoke-FixitJson { param([Parameter(ValueFromRemainingArguments)]$Rest) Invoke-Fixit @Rest | ConvertTo-Json -Depth 4 -Compress }
+# Même résultat, résumé compact (sans le contenu complet du JSON de Fixit).
+function Invoke-FixitJson {
+    [CmdletBinding()]
+    param([ValidateSet('Diagnostic', 'Problemes', 'Lister', 'Action')][string]$Mode = 'Diagnostic', [string]$ActionId, [switch]$Simulation)
+    $p = @{ Mode = $Mode }
+    if ($ActionId) { $p['ActionId'] = $ActionId }
+    if ($Simulation) { $p['Simulation'] = $true }
+    Invoke-Fixit @p | ConvertTo-Json -Depth 4 -Compress
+}

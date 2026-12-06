@@ -2,6 +2,13 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.4.1] — 2026-12-06
+### Corrigé
+- Fenêtre : un avertissement long (compte Entra ID + antivirus) faisait « éclater » la mise en page. La colonne de gauche défile si besoin, l'avertissement retourne à la ligne, la fenêtre est plus haute avec le panneau, et l'empreinte SHA-256 n'est plus affichée dans la fenêtre (elle reste dans `C:\escale-log.txt`).
+- Panneau d'activité : plus de défilement dans le défilement. Un texte long est réduit à 8 lignes avec « … (+N lignes) cliquer pour tout voir ».
+- Compte temporaire : les vérifications de fin de session ont révélé que le profil `C:\Users\escale-support` restait en place (processus encore actifs sous le compte) et que l'échec était muet. La suppression ferme d'abord les processus du compte, décharge sa ruche, supprime profil puis compte, réessaie le dossier (5 × 2 s), échoue avec un message clair si besoin, et se reprend même si le compte a déjà disparu. Un profil résiduel est aussi détecté au démarrage suivant.
+- Skill : `Invoke-EscaleFixit` échouait (« Impossible de valider l'argument sur le paramètre Mode ») car `Get-FixitReport` splattait un tableau. Les fonctions prennent maintenant des paramètres nommés ; `Invoke-EscaleFixit` décode le JSON et lève une erreur explicite (texte brut tronqué, code SSH) si la sortie est illisible ou vide. Tests Pester ajoutés (`claude-side/tests`).
+
 ## [1.4.0] — 2026-12-06
 ### Ajouté
 - **Restes d'une session précédente** (dossier `bin`, tâche de secours, règle de pare-feu, compte temporaire marqué, bloc `sshd_config`) : détectés au démarrage, nettoyés, ou refus avec un message clair s'ils persistent.

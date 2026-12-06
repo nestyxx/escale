@@ -18,7 +18,7 @@ Prérequis côté technicien : Tailscale installé et connecté au tailnet Aroba
 
 ## 2. Comprendre avant d'agir (lecture seule)
 Sur le poste client, via `Invoke-EscaleRemote $s -Script '…'` :
-- `Invoke-EscaleFixit $s -Mode Lister|Diagnostic|Problemes` : envoie `Invoke-Fixit.ps1` (dans ce dossier), installe Fixit sur le poste (SHA-256 vérifié), le lance en `--json --origine=support` et **renvoie un objet décodé** (`ExitCode`, `Json`, `LogTail`…). Le diagnostic complet dure environ 1 minute.
+- `Invoke-EscaleFixit $s -Mode Lister|Diagnostic|Problemes` : envoie `Invoke-Fixit.ps1` (dans ce dossier), installe Fixit sur le poste (SHA-256 vérifié), le lance en `--json --origine=support` et **renvoie un objet décodé** (`ExitCode`, `Json`, `LogTail`…). Le diagnostic complet dure de 1 à 3 minutes selon le poste ; en cas de sortie illisible ou vide, une erreur explicite est levée (jamais un faux succès).
 - `Invoke-EscaleRemote` refuse un script encodé de plus de ~6000 caractères (limite de ligne de commande Windows) : pour un script long, écris-le dans un fichier et utilise `Invoke-EscaleScript $s -Path .\mon-script.ps1` (envoi dans `C:\ProgramData\Escale\tools`, supprimé en fin de session, puis exécution).
 - `Invoke-EscaleFixit $s -Mode Lister` : **lis le catalogue** (`catalogue.json`, identifiants des réparations, leur niveau de risque). Lis aussi, côté GitHub, `nestyxx/fixit` (`docs/telecommande.md`, README) si le contrat a pu changer.
 - À partir du problème du client, choisis **les diagnostics Fixit pertinents** (`-Mode Diagnostic`, `-Mode Problemes`), rien d'autre au début. Compléments en lecture seule autorisés (état des services, journaux d'événements, espace disque, réseau…), jamais d'écriture.

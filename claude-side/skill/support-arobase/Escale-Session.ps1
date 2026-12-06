@@ -112,6 +112,22 @@ function Invoke-EscaleScript {
   Invoke-EscaleRemote $Session -Script "& 'C:\ProgramData\Escale\tools\$name' $a"
 }
 
+function ConvertFrom-FixitReport {
+  # Décode la sortie de Get-FixitReport (une ligne JSON) et vérifie qu'elle est exploitable. Sinon : erreur explicite
+  # avec le texte brut renvoyé par le poste (tronqué) et le code de sortie SSH. Ne renvoie jamais un faux « succès ».
+  param([string]$Text, $SshExitCode)
+  $brut = if ($Text) { $Text.Trim() } else { '' }
+  $court = if ($brut.Length -gt 600) { $brut.Substring(0, 600) + ' […]' } else { $brut }
+  $ligne = $brut -split "`r?`n" | Where-Object { $_ -match '^\s*\{' } | Select-Object -Last 1
+  $o = $null
+  if ($ligne) { try { $o = $ligne | ConvertFrom-Json } catch { $o = $null } }
+  if (-not $o) { throw "Fixit : sortie du poste illisible (code SSH $SshExitCode). Texte brut : $court" }
+  if (-not $o.Mode) { throw "Fixit : réponse inattendue, champ Mode absent (code SSH $SshExitCode). Texte brut : $court" }
+  if ($null -eq $o.ExitCode) { throw "Fixit : aucun code de retour (échec ou délai dépassé ; méthode $($o.Method)). LogTail : $(($o.LogTail | Select-Object -Last 5) -join ' | ') Stderr : $($o.Stderr)" }
+  if ($null -eq $o.Json) { throw "Fixit : code de retour $($o.ExitCode) ($($o.ExitMeaning)) mais aucune sortie JSON exploitable. Stderr : $($o.Stderr) StdoutIfNotJson : $($o.StdoutIfNotJson)" }
+  $o
+}
+
 function Invoke-EscaleFixit {
   # Installe Fixit sur le poste client (release officielle GitHub, SHA-256 vérifié, supprimé en fin de session) puis le lance.
   # Modes : Lister | Diagnostic | Problemes | Action (avec -ActionId ; TOUJOURS -Simulation d'abord, action réelle seulement avec accord).
@@ -123,5 +139,7 @@ function Invoke-EscaleFixit {
   $args2 = "-Mode $Mode"
   if ($ActionId) { $args2 += " -ActionId '$($ActionId -replace "[^A-Za-z0-9._-]",'')'" }
   if ($Simulation) { $args2 += ' -Simulation' }
-  Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; Get-FixitReport $args2"
+  $txt = Invoke-EscaleRemote $Session -Script ". C:\ProgramData\Escale\tools\Invoke-Fixit.ps1; Install-Fixit | Out-Null; Get-FixitReport $args2"
+  $codeSsh = $LASTEXITCODE
+  ConvertFrom-FixitReport -Text $txt -SshExitCode $codeSsh
 }

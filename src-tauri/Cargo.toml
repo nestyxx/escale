@@ -1,7 +1,7 @@
 [package]
 name = "escale"
 description = "Escale : accès SSH éphémère via Tailscale pour le support à distance"
-version = "1.4.0"
+version = "1.4.1"
 edition = "2021"
 publish = false
 

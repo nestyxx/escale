@@ -112,7 +112,7 @@ pub fn ps(script: &str) -> Result<String, String> {
 
 /// Erreur de partage Windows (fichier utilisé par un autre processus : os error 32/33) : on peut réessayer.
 pub fn is_sharing_error(e: &str) -> bool {
-    e.contains("os error 32") || e.contains("os error 33") || e.contains("utilisé par un autre processus") || e.contains("being used by another process")
+    e.contains("os error 32") || e.contains("os error 33") || e.contains("utilisé par un autre processus") || e.contains("being used by another process") || e.contains("encore utilisés")
 }
 /// Supprime un dossier en réessayant (5 fois, 2 s) sur les erreurs de partage ; l'erreur finale indique l'opération et le chemin.
 pub fn remove_dir_retry(p: &std::path::Path) -> Result<(), String> {

@@ -337,7 +337,7 @@ pub fn leftovers() -> Vec<String> {
     if dry() { return v; }
     if bin_dir().exists() { v.push(format!("dossier {}", bin_dir().display())); }
     if read(&sshd_config()).contains(sshcfg::BEGIN) { v.push("bloc Escale dans sshd_config".into()); }
-    let script = format!("$o=@(); if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{$o+='tâche planifiée {TASK}'}};         if(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue){{$o+='règle de pare-feu Escale'}};         $u=Get-LocalUser -Name '{}' -EA SilentlyContinue; if($u -and $u.Description -like '{}*'){{$o+='compte temporaire {}'}}; $o -join [char]10", tempuser::NAME, tempuser::MARK, tempuser::NAME);
+    let script = format!("$o=@(); if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{$o+='tâche planifiée {TASK}'}};         if(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue){{$o+='règle de pare-feu Escale'}};         $u=Get-LocalUser -Name '{}' -EA SilentlyContinue; if($u -and $u.Description -like '{}*'){{$o+='compte temporaire {}'}}; if(Test-Path -LiteralPath (Join-Path $env:SystemDrive 'Users\\{}')){{$o+='profil temporaire {}'}}; $o -join [char]10", tempuser::NAME, tempuser::MARK, tempuser::NAME, tempuser::NAME, tempuser::NAME);
     if let Ok(o) = ps(&script) { v.extend(o.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())); }
     v
 }
@@ -375,7 +375,7 @@ pub fn cleanup() {
     });
     // Après l'arrêt de sshd : le compte temporaire et son profil. Sans effet si le compte n'existe pas ou n'a pas été
     // créé par Escale (repère dans sa description).
-    attempt("suppression du compte temporaire de support", || { tempuser::remove()?; journal("COMPTE temporaire supprime (ou absent)"); Ok(()) });
+    attempt_retry("suppression du compte temporaire de support", || { tempuser::remove()?; journal("COMPTE temporaire supprime (ou absent)"); Ok(()) });
     let reenable = st.as_ref().map(|s| s.default_fw_was_enabled).unwrap_or(false);
     attempt("suppression de la règle de pare-feu", || {
         let mut s = format!("$r=@(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue); if($r.Count){{ $r | Remove-NetFirewallRule }};");

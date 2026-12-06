@@ -17,6 +17,18 @@ function tick() {
   $("count").textContent = `Temps restant : ${p(Math.floor(left / 3600))}:${p(Math.floor((left % 3600) / 60))}:${p(left % 60)}`;
 }
 let actTimer = null, actNext = null, actCount = 0;
+// Texte long : réduit à quelques lignes avec « … (+N lignes) », un clic montre tout. Pas de défilement dans le défilement.
+const MAXL = 8, MAXC = 700;
+function collapse(d) {
+  const full = d.textContent, lines = full.split("\n");
+  if (lines.length <= MAXL && full.length <= MAXC) return;
+  let short = lines.slice(0, MAXL).join("\n"); if (short.length > MAXC) short = short.slice(0, MAXC);
+  const hidden = lines.length > MAXL ? (lines.length - MAXL) + " lignes" : (full.length - short.length) + " caractères";
+  const more = document.createElement("div"); more.className = "more";
+  const render = (open) => { d.textContent = open ? full : short; more.textContent = open ? "▴ réduire" : "… (+" + hidden + ") cliquer pour tout voir"; d.append(more); d.dataset.open = open ? "1" : ""; };
+  d.classList.add("cut"); render(false);
+  d.addEventListener("click", () => { if (!window.getSelection().toString()) render(!d.dataset.open); });
+}
 function addAct(l) {
   let r; try { r = JSON.parse(l); } catch { return; }
   const box = $("act");
@@ -34,7 +46,7 @@ function addAct(l) {
   } else if (r.k === "out") { d.className = "o"; d.textContent = r.x; }
   else if (r.k === "end") { d.className = "e"; d.textContent = "Terminé (code " + r.x + ")"; if (String(r.x) !== "0") { d.classList.add("bad"); d.textContent += " : la commande a échoué, voir C:\\escale-log.txt"; } }
   else { return; }
-  d.addEventListener("click", () => d.classList.toggle("open"));
+  if (d.className === "c" || d.className === "o") collapse(d);
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
 }
@@ -45,7 +57,7 @@ async function pollAct() {
     a.lines.forEach(addAct);
   } catch {}
 }
-function startAct() { actNext = null; actCount = 0; $("side").hidden = false; invoke("resize_window", { width: 880, height: 470 }); pollAct(); actTimer = setInterval(pollAct, 1000); }
+function startAct() { actNext = null; actCount = 0; $("side").hidden = false; invoke("resize_window", { width: 900, height: 600 }); pollAct(); actTimer = setInterval(pollAct, 1000); }
 function ended(msg) {
   clearInterval(timer); clearInterval(actTimer);
   $("side").hidden = true; invoke("resize_window", { width: 400, height: 430 });
