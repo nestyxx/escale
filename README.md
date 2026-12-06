@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.3.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
+> **État : version 1.3.1.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
 
 ## Transparence pour le client
 
@@ -155,6 +155,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.1.2** : correctif des droits des clés d'hôte SSH (sshd refusait de démarrer) et messages d'erreur PowerShell lisibles.
 - **1.2.0** : nom de compte SSH écrit en minuscules (comme le calcule sshd : un compte avec majuscules était refusé), login exact renvoyé au technicien, journal des refus SSH et avertissement dans la fenêtre (comptes Entra ID).
 - **1.3.0** : compte local temporaire `escale-support` pour les postes Entra ID (sshd ne retrouve pas ces comptes), journal complet des évènements sshd de la session.
+- **1.3.1** : correctif de la création du compte temporaire `escale-support` (description trop longue pour Windows).
 - Ensuite : révocation immédiate du nœud via l'API, notification de fin de session, validation poste vierge / Entra ID.
 
 ## Soutenir mes projets

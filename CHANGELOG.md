@@ -2,6 +2,10 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.3.1] — 2026-12-06
+### Corrigé
+- Création du compte temporaire `escale-support` : Windows refusait la description du compte (76 caractères, 48 au maximum) et la session s'arrêtait avec « Impossible de valider l'argument sur le paramètre Description ». La description fait maintenant 42 caractères ; un test vérifie la limite. Le retour arrière avait bien nettoyé le poste.
+
 ## [1.3.0] — 2026-12-06
 ### Ajouté
 - **Postes Microsoft Entra ID** : le journal OpenSSH d'un portable Entra ID montrait « Invalid user » pour toutes les formes du compte (sshd, qui tourne en SYSTEM, ne sait pas retrouver ces comptes ; Microsoft les déclare non pris en charge). Escale crée désormais, pour ces postes uniquement, un compte local temporaire `escale-support` : membre des Administrateurs (par SID), mot de passe aléatoire inconnu de tous, connexion par la seule clé jetable, masqué de l'écran de connexion. Il est supprimé avec son profil au nettoyage, y compris par la tâche de secours ; un compte du même nom non créé par Escale n'est jamais touché. La fenêtre le dit au client ; le broker renvoie `escale-support` comme login au technicien.

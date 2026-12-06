@@ -9,6 +9,8 @@ use crate::util::*;
 pub const NAME: &str = "escale-support";
 /// Repère mis dans la description : seul un compte portant ce texte est supprimé par Escale.
 pub const MARK: &str = "Compte temporaire Escale";
+/// Description du compte : Windows limite ce champ à 48 caractères (New-LocalUser refuse au-delà).
+pub const DESCRIPTION: &str = "Compte temporaire Escale (support Arobase)";
 const HIDE_KEY: &str = r"HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\SpecialAccounts\UserList";
 
 pub fn create_script() -> String {
@@ -16,7 +18,7 @@ pub fn create_script() -> String {
 r#"$u='{NAME}'
 if(Get-LocalUser -Name $u -EA SilentlyContinue){{ throw "Un compte local '$u' existe déjà et n'a pas été créé par cette session : arrêt, rien n'est modifié." }}
 $p = -join ((1..3) | ForEach-Object {{ [guid]::NewGuid().ToString('N') }}); $p = $p + 'Aa1!'
-New-LocalUser -Name $u -Password (ConvertTo-SecureString $p -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword -Description '{MARK} (support Arobase) - supprime a la fin de la session' | Out-Null
+New-LocalUser -Name $u -Password (ConvertTo-SecureString $p -AsPlainText -Force) -PasswordNeverExpires -AccountNeverExpires -UserMayNotChangePassword -Description '{DESCRIPTION}' | Out-Null
 $p = $null
 Get-LocalGroup -SID 'S-1-5-32-544' | Add-LocalGroupMember -Member $u
 New-Item -Path '{HIDE_KEY}' -Force | Out-Null
@@ -47,6 +49,12 @@ mod tests {
         assert!(s.contains("existe déjà") && s.contains("S-1-5-32-544") && s.contains(MARK));
         assert!(!s.contains("Write-Output") && !s.contains("Write-Host")); // le mot de passe n'est jamais affiché
         assert!(s.contains("$p = $null"));
+    }
+    #[test]
+    fn la_description_respecte_la_limite_de_windows() {
+        assert!(DESCRIPTION.chars().count() <= 48, "{} caractères", DESCRIPTION.chars().count());
+        assert!(DESCRIPTION.starts_with(MARK)); // la suppression se repère à ce début de description
+        assert!(create_script().contains(&format!("-Description '{DESCRIPTION}'")));
     }
     #[test]
     fn la_suppression_ne_vise_que_le_compte_marque() {
