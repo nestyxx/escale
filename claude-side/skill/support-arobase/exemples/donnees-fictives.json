@@ -20,7 +20,7 @@
   ],
   "Audit": { "schema": 1, "fixit_version": "0.0.0-exemple", "poste": "PC-EXEMPLE-01", "rubriques": [ { "id": "disques", "titre": "Disques", "ok": false, "texte": "C: 94 % utilisé" }, { "id": "defender", "titre": "Antivirus", "ok": true, "texte": "Protection active" } ] },
   "Journaux": {
-    "Escale": "2026-12-06 10:00:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | COMPTE detecte : exemple\n2026-12-06 10:00:05 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | COMMANDE | hostname\n2026-12-06 10:00:06 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | FIN | code 0 | duree 1 s\n2026-12-06 10:00:07 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | cle tskey-auth-kEXEMPLE123-ABCDEF et Authorization: Bearer abcdefgh12345678 ne doivent pas apparaitre",
+    "Escale": "2026-12-06 10:00:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | COMPTE detecte : exemple\n2026-12-06 10:00:05 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | COMMANDE | hostname\n2026-12-06 10:00:06 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | FIN | code 0 | duree 1 s\n2026-12-06 10:00:07 | EXEMPLE\\technicien@PC-EXEMPLE-01 | escale | SESSION | cle cle-exemple-masquee et Authorization: Bearer abcdefgh12345678 ne doivent pas apparaitre",
     "Fixit": "2026-12-06 10:01:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | fixit | DEMARRAGE Fixit 0.0.0-exemple - arguments [--diagnostic --json]\n2026-12-06 10:02:00 | EXEMPLE\\technicien@PC-EXEMPLE-01 | fixit | FIN Fixit - code de retour 0"
   }
 }
