@@ -92,7 +92,10 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
     if !rest.is_empty() {
         journal(&format!("RESTES detectes d'une session precedente : {} ; nettoyage avant de commencer", rest.join(", ")));
         cleanup();
-        let encore = leftovers();
+        let tout = leftovers();
+        // Un simple dossier de profil résiduel (sans compte) n'ouvre aucun accès : on le signale mais on ne bloque pas la session.
+        let (profil, encore): (Vec<String>, Vec<String>) = tout.into_iter().partition(|l| l.starts_with("profil temporaire"));
+        if !profil.is_empty() { journal("AVERTISSEMENT : un dossier de profil temporaire résiduel n'a pas pu être supprimé (sans compte associé) ; session poursuivie"); warn("Dossier de profil temporaire résiduel non supprimé (sans danger : aucun compte associé)."); }
         if !encore.is_empty() { return Err(format!("Des restes d'une session précédente n'ont pas pu être supprimés ({}). Contactez le technicien.", encore.join(", "))); }
     }
     if let Some(j) = ts_json() {

@@ -2,6 +2,11 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.4.2] — 2026-12-06
+### Corrigé
+- Démarrage refusé avec « Des restes d'une session précédente n'ont pas pu être supprimés (profil temporaire escale-support) » : le dossier `C:\Users\escale-support` laissé par une session antérieure a des droits qui refusent la suppression, même à un administrateur. Le nettoyage prend maintenant la propriété du dossier (`takeown`), ouvre les droits aux Administrateurs puis le supprime, et l'erreur finale indique la cause.
+- Un dossier de profil résiduel **sans compte associé** n'ouvre aucun accès : il est signalé dans le journal mais ne bloque plus le démarrage. Un compte, une règle de pare-feu, une tâche ou un bloc `sshd_config` résiduels bloquent toujours.
+
 ## [1.4.1] — 2026-12-06
 ### Corrigé
 - Fenêtre : un avertissement long (compte Entra ID + antivirus) faisait « éclater » la mise en page. La colonne de gauche défile si besoin, l'avertissement retourne à la ligne, la fenêtre est plus haute avec le panneau, et l'empreinte SHA-256 n'est plus affichée dans la fenêtre (elle reste dans `C:\escale-log.txt`).

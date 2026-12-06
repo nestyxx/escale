@@ -40,8 +40,20 @@ if($x -and $x.Description -notlike '{MARK}*'){{
   # 2. profil Windows (ruche, dossier), 3. compte, 4. dossier restant (5 essais)
   if($x){{ Get-CimInstance Win32_UserProfile -EA SilentlyContinue | Where-Object {{ $_.SID -eq $x.SID.Value }} | ForEach-Object {{ try {{ Remove-CimInstance -InputObject $_ -EA Stop }} catch {{ }} }} }}
   if($x){{ Remove-LocalUser -SID $x.SID; Remove-ItemProperty -Path '{HIDE_KEY}' -Name $u -EA SilentlyContinue }}
-  for($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $d); $i++){{ Remove-Item -LiteralPath $d -Recurse -Force -EA SilentlyContinue; if(Test-Path -LiteralPath $d){{ Start-Sleep -Seconds 2 }} }}
-  if(Test-Path -LiteralPath $d){{ throw "Profil non supprimé ($d) : des fichiers sont encore utilisés. Compte supprimé : $(-not (Get-LocalUser -Name $u -EA SilentlyContinue))." }}
+  for($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $d); $i++){{
+    Remove-Item -LiteralPath $d -Recurse -Force -EA SilentlyContinue
+    if(Test-Path -LiteralPath $d){{
+      # Droits refusés (dossier de profil protégé, propriétaire = l'ancien compte) : on prend la propriété puis on ouvre les droits.
+      & takeown.exe /F $d /R /D O /A 2>&1 | Out-Null
+      & icacls.exe $d /grant '*S-1-5-32-544:(OI)(CI)F' /T /C /Q 2>&1 | Out-Null
+      Remove-Item -LiteralPath $d -Recurse -Force -EA SilentlyContinue
+    }}
+    if(Test-Path -LiteralPath $d){{ Start-Sleep -Seconds 2 }}
+  }}
+  if(Test-Path -LiteralPath $d){{
+    $e = ''; try {{ Remove-Item -LiteralPath $d -Recurse -Force -EA Stop }} catch {{ $e = $_.Exception.Message }}
+    throw "Profil non supprimé ($d) : des fichiers sont encore utilisés. Dernière erreur : $e"
+  }}
 }}"#)
 }
 
@@ -73,6 +85,7 @@ mod tests {
         // le profil est supprimé même si le compte n'existe plus (reprise après un échec) ; l'échec n'est jamais muet
         assert!(s.contains("Test-Path -LiteralPath $d") && s.contains("throw \"Profil non supprimé"));
         assert!(s.contains("Stop-Process") && s.contains("reg.exe unload"));
+        assert!(s.contains("takeown.exe") && s.contains("S-1-5-32-544")); // dossier protégé : propriété puis droits
         assert!(!s.contains("-Name 'Administrateur"));
     }
 }
