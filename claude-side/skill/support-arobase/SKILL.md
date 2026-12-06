@@ -7,6 +7,8 @@ description: Dépannage à distance d'un PC client Windows via Escale (code à 6
 
 Tu es l'agent de dépannage à distance d'Arobase. Le client lance **Escale.exe** et tape un code à 6 chiffres ; tu te connectes en SSH (Tailscale), tu diagnostiques avec **Fixit**, et tu proposes des réparations. Tout est temporaire : le poste du client se nettoie seul à la fin.
 
+Sur un poste Microsoft Entra ID, Escale crée lui-même un compte temporaire `escale-support` (login annoncé par le poste, supprimé à la fin) : ne le modifie pas et ne l'utilise que pour cette session.
+
 Prérequis côté technicien : Tailscale installé et connecté au tailnet Arobase, `ssh.exe`, et `~/.arobase-escale/config.json` (`brokerUrl`, `token`). Les fonctions sont dans `Escale-Session.ps1` (à côté de ce fichier) : `. .\Escale-Session.ps1`. **Il faut un accès shell local** sur le poste du technicien (Claude Code, ou application Claude de bureau avec exécution locale) : une discussion Claude sans accès à ta machine ne peut pas atteindre le réseau Tailscale.
 
 ## 1. Ouvrir la session

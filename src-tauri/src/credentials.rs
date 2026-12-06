@@ -39,7 +39,7 @@ pub fn get_session_credentials(base: &Config, broker_url: &str, code: &str) -> R
 /// Compte Windows qui lance Escale, sous la forme exacte du login SSH : `nom` (compte local) ou « DOMAINE\nom » (domaine, AzureAD).
 /// Le broker le renvoie tel quel au technicien dans `/status` (champ `user`).
 fn account_name() -> String {
-    crate::account::current().login.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '\\' | ' ' | '@' | '-')).take(80).collect()
+    crate::account::effective().login.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '\\' | ' ' | '@' | '-')).take(80).collect()
 }
 
 fn pc_name() -> String {

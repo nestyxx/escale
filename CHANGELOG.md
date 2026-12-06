@@ -2,6 +2,13 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.3.0] — 2026-12-06
+### Ajouté
+- **Postes Microsoft Entra ID** : le journal OpenSSH d'un portable Entra ID montrait « Invalid user » pour toutes les formes du compte (sshd, qui tourne en SYSTEM, ne sait pas retrouver ces comptes ; Microsoft les déclare non pris en charge). Escale crée désormais, pour ces postes uniquement, un compte local temporaire `escale-support` : membre des Administrateurs (par SID), mot de passe aléatoire inconnu de tous, connexion par la seule clé jetable, masqué de l'écran de connexion. Il est supprimé avec son profil au nettoyage, y compris par la tâche de secours ; un compte du même nom non créé par Escale n'est jamais touché. La fenêtre le dit au client ; le broker renvoie `escale-support` comme login au technicien.
+- `C:\escale-log.txt` reçoit tous les évènements sshd de la session (« SSHD EVENEMENT », 80 au plus), en plus du type de compte et des refus.
+### À valider
+- Pas encore testé sur un poste Entra ID réel (une politique Intune pourrait bloquer la création du compte local).
+
 ## [1.2.0] — 2026-12-06
 ### Corrigé
 - **Compte avec majuscules refusé par sshd** : sshd Windows calcule le nom du compte en minuscules et compare `AllowUsers` à la lettre près (vérifié dans le code de Windows OpenSSH). Escale écrivait le nom tel quel (`AzureAD\Prenom`), qui ne correspondait donc jamais. Le motif est désormais en minuscules ; les noms avec espace sont mis entre guillemets et `@` devient `?` (conseil Microsoft).

@@ -18,6 +18,8 @@ pub enum Kind {
     EntraId,
     /// `MicrosoftAccount\adresse` : forme rare ; Windows OpenSSH résout normalement vers le nom local.
     MicrosoftAccount,
+    /// Compte local temporaire de support (`escale-support`), créé par Escale à la place d'un compte Entra ID.
+    TempSupport,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -36,6 +38,7 @@ impl Account {
             Kind::Domain => "compte de domaine Active Directory",
             Kind::EntraId => "compte Microsoft Entra ID (AzureAD)",
             Kind::MicrosoftAccount => "compte Microsoft (MicrosoftAccount)",
+            Kind::TempSupport => "compte local temporaire de support (compte Entra ID non utilisable par sshd)",
         }
     }
     /// Valeur de la directive `AllowUsers`.
@@ -81,6 +84,15 @@ pub fn current() -> Account {
     }).clone()
 }
 
+/// Compte réellement autorisé en SSH : celui du client, sauf pour un compte Entra ID (sshd ne le retrouve pas :
+/// « Invalid user ») qui est remplacé par le compte local temporaire de support.
+pub fn effective_for(a: Account) -> Account {
+    if a.kind == Kind::EntraId {
+        Account { kind: Kind::TempSupport, login: crate::tempuser::NAME.to_string(), sshd_names: vec![crate::tempuser::NAME.to_string()] }
+    } else { a }
+}
+pub fn effective() -> Account { effective_for(current()) }
+
 /// Un nom devient un argument de `AllowUsers` : `@` → `?` (conseil Microsoft), guillemets si le nom contient une espace.
 pub fn allow_token(name: &str) -> String {
     let n: String = name.chars().filter(|c| !c.is_control() && *c != '"').map(|c| if c == '@' { '?' } else { c }).collect();
@@ -94,6 +106,8 @@ pub fn explain_sshd_event(msg: &str) -> Option<String> {
         Some("sshd refuse le compte : son nom n'est pas celui de la liste autorisée (AllowUsers).".into())
     } else if m.contains("invalid user") {
         Some("sshd ne reconnaît pas le nom de compte utilisé par le technicien.".into())
+    } else if m.contains("[preauth]") {
+        Some("sshd a coupé la connexion avant la fin de l'authentification.".into())
     } else if m.contains("failed publickey") || m.contains("authentication refused") || m.contains("bad ownership") {
         Some("sshd refuse la clé du technicien (clé non trouvée pour ce compte ou droits du fichier de clés incorrects).".into())
     } else if m.contains("could not get shell") || m.contains("fatal") {
@@ -131,6 +145,16 @@ mod tests {
         assert_eq!(a.login, "AzureAD\\Utilisateur");
         assert_eq!(a.allow_users(), "azuread\\utilisateur");
         assert_eq!(parse("AZUREAD\\UtilisateurExemple", PC).allow_users(), "azuread\\utilisateurexemple");
+    }
+    #[test]
+    fn un_compte_entra_est_remplace_par_le_compte_temporaire() {
+        let e = effective_for(parse("AzureAD\\Utilisateur", PC));
+        assert_eq!(e.kind, Kind::TempSupport);
+        assert_eq!(e.login, "escale-support");
+        assert_eq!(e.allow_users(), "escale-support");
+        // les autres comptes ne changent pas
+        assert_eq!(effective_for(parse("PC-TEST\\Jean", PC)).login, "Jean");
+        assert_eq!(effective_for(parse("EXEMPLE\\Jean", PC)).kind, Kind::Domain);
     }
     #[test]
     fn compte_microsoft() {

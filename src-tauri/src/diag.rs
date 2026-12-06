@@ -23,12 +23,16 @@ pub fn refusals(events: &str, seen: &mut HashSet<String>) -> Vec<(String, String
 }
 
 /// À appeler régulièrement pendant la session : renvoie les NOUVEAUX refus (déjà écrits dans le journal).
-pub struct Watcher { since: String, seen: HashSet<String> }
+pub struct Watcher { since: String, seen: HashSet<String>, lines: HashSet<String>, n: u32 }
 impl Watcher {
-    pub fn new() -> Self { Watcher { since: chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(), seen: HashSet::new() } }
+    pub fn new() -> Self { Watcher { since: chrono::Local::now().format("%Y-%m-%dT%H:%M:%S").to_string(), seen: HashSet::new(), lines: HashSet::new(), n: 0 } }
     pub fn poll(&mut self) -> Vec<String> {
         if dry() { return vec![]; }
         let Ok(ev) = sshd_events(&self.since) else { return vec![] };
+        // Tous les évènements sshd de la session (sans filtre, bruit connu exclu, 80 au plus) : un échec ne reste jamais muet.
+        for l in ev.lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("write access is granted")) {
+            if self.n < 80 && self.lines.insert(l.to_string()) { self.n += 1; journal(&format!("SSHD EVENEMENT : {}", l.chars().take(300).collect::<String>())); }
+        }
         refusals(&ev, &mut self.seen).into_iter().map(|(raw, why)| {
             warn(&format!("Refus SSH : {why} [{raw}]"));
             journal(&format!("SSH REFUS : {why} | {raw}"));

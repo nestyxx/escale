@@ -4,6 +4,7 @@ mod account;
 mod credentials;
 mod diag;
 mod session;
+mod tempuser;
 mod sshcfg;
 mod util;
 mod wrapper;
@@ -36,8 +37,8 @@ async fn start_session(app: tauri::AppHandle, sh: TState<'_, Sh>, code: String) 
         session::start(&c.cfg, &c.auth_key, &|m| emit(&app2, "progress", m))
     }).await.map_err(|e| e.to_string())??;
     let short = st.ts_hostname.strip_prefix("escale-").unwrap_or("").to_string();
-    let notice = if st.account_kind.contains("Entra") {
-        "Compte Microsoft Entra ID détecté : Windows ne prend pas officiellement en charge la connexion SSH avec ce type de compte. Si le technicien n'arrive pas à se connecter, prévenez-le : une autre méthode sera utilisée.".to_string()
+    let notice = if st.temp_account {
+        "Votre compte Microsoft Entra ID ne permet pas la connexion SSH sous Windows. Escale a créé un compte local temporaire « escale-support » pour le technicien ; il est supprimé à la fin de la session.".to_string()
     } else { String::new() };
     if !notice.is_empty() { util::warn(&notice); util::journal(&format!("AVERTISSEMENT : {notice}")); }
     let info = Info { name: st.ts_dns.clone(), ip: st.ts_ip.clone(), ends_at_ms: st.expires_ms, code: short, notice };

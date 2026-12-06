@@ -1,5 +1,5 @@
 //! Cycle de vie d'une session : démarrage (avec retour arrière) et nettoyage idempotent.
-use crate::{account, sshcfg, util::*};
+use crate::{account, sshcfg, tempuser, util::*};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -31,6 +31,8 @@ pub struct State {
     /// Forme du login à saisir par le technicien et type de compte (affichage et journal).
     pub login: String,
     pub account_kind: String,
+    /// Compte local temporaire `escale-support` créé par Escale (à supprimer au nettoyage).
+    pub temp_account: bool,
     pub active: bool,
 }
 
@@ -95,7 +97,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
     let pc = std::env::var("COMPUTERNAME").unwrap_or_default();
     let acct = match &cfg.allow_user {
         Some(u) if !u.is_empty() => account::parse(u, &pc),
-        _ => account::current(),
+        _ => account::effective(),
     };
     let user = acct.allow_users(); // motif AllowUsers : noms en minuscules, comme les calcule sshd
     let host = match cfg.host.as_deref() {
@@ -103,7 +105,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         _ => hostname(),
     };
     let max = cfg.max_minutes.clamp(5, 480);
-    let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), login: acct.login.clone(), account_kind: acct.kind_label().to_string(), ts_hostname: host.clone(), ..Default::default() };
+    let mut st = State { started_ms: now_ms(), expires_ms: now_ms() + max as i64 * 60_000, allow_user: user.clone(), login: acct.login.clone(), account_kind: acct.kind_label().to_string(), temp_account: acct.kind == account::Kind::TempSupport, ts_hostname: host.clone(), ..Default::default() };
     info(&format!("Début de session : durée max {max} min, compte SSH '{user}', hôte '{host}'."));
     info(&format!("Compte détecté : {} ; login à saisir par le technicien : '{}' ; motif AllowUsers écrit : '{user}'.", acct.kind_label(), acct.login));
     journal(&format!("COMPTE detecte : {} ; login technicien '{}' ; AllowUsers '{user}'", acct.kind_label(), acct.login));
@@ -236,6 +238,13 @@ Start-Service Tailscale -EA SilentlyContinue
         save_state(st);
     }
 
+    // 3b. Compte Entra ID : sshd ne sait pas le retrouver, on crée le compte local temporaire de support
+    if st.temp_account {
+        progress("Création du compte temporaire de support…");
+        step(&format!("Créer le compte local temporaire '{}' (Administrateurs, mot de passe aléatoire inconnu, masqué de l'écran de connexion, supprimé à la fin)", tempuser::NAME), || tempuser::create())?;
+        journal(&format!("COMPTE temporaire '{}' cree (compte Entra ID du client non utilisable par sshd) ; supprime a la fin de la session", tempuser::NAME));
+    }
+
     // 4. Configuration SSH
     progress("Configuration de la sécurité…");
     step(&format!("Durcir sshd_config (clé publique seule, AllowUsers {user}, journaux INFO)"), || {
@@ -330,6 +339,9 @@ pub fn cleanup() {
         }
         Ok(())
     });
+    // Après l'arrêt de sshd : le compte temporaire et son profil. Sans effet si le compte n'existe pas ou n'a pas été
+    // créé par Escale (repère dans sa description).
+    attempt("suppression du compte temporaire de support", || { tempuser::remove()?; journal("COMPTE temporaire supprime (ou absent)"); Ok(()) });
     let reenable = st.as_ref().map(|s| s.default_fw_was_enabled).unwrap_or(false);
     attempt("suppression de la règle de pare-feu", || {
         let mut s = format!("$r=@(Get-NetFirewallRule -DisplayName '{FW_RULE}' -EA SilentlyContinue); if($r.Count){{ $r | Remove-NetFirewallRule }};");

@@ -64,7 +64,7 @@ Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si ins
 ## 7. Cas limites
 - [ ] Compte local avec majuscules (`Prenom`) : connexion OK (motif `AllowUsers` en minuscules).
 - [ ] Compte de domaine (`DOMAINE\nom`) : connexion OK avec le login renvoyé par `/status`.
-- [ ] Compte Entra ID (`AzureAD\prenom`) : noter le résultat ; en cas de refus, vérifier l'avertissement dans la fenêtre et les lignes « SSH REFUS » de `C:\escale-log.txt`. Windows OpenSSH ne prend pas officiellement en charge ce type de compte.
+- [ ] **Poste Entra ID** (`AzureAD\prenom`) : point de restauration d'abord. La fenêtre annonce le compte temporaire `escale-support` ; le skill se connecte avec ce login ; `Get-LocalUser escale-support` existe pendant la session et **n'existe plus après « Terminer »** (ni son dossier `C:\Users\escale-support`) ; `C:\escale-log.txt` contient « COMPTE temporaire … cree » puis « supprime ». Tester aussi la fermeture par la croix et l'expiration (tâche de secours).
 - [ ] Proxy d'entreprise / pas d'accès à `pkgs.tailscale.com` → message clair + repli winget.
 - [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : repli (clé en argument, avertissement journalisé).
 - [ ] Antivirus / SmartScreen sur l'exe non signé (voir README, signature).
