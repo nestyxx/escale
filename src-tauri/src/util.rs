@@ -28,8 +28,18 @@ pub fn admin_keys() -> PathBuf { ssh_dir().join("administrators_authorized_keys"
 pub fn tailscale_exe() -> PathBuf {
     PathBuf::from(env::var("ProgramFiles").unwrap_or_else(|_| "C:\\Program Files".into())).join("Tailscale").join("tailscale.exe")
 }
-pub fn sshd_exe() -> PathBuf {
+/// Emplacement d'origine de sshd.exe (composant Windows).
+pub fn default_sshd_exe() -> PathBuf {
     PathBuf::from(env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into())).join("System32").join("OpenSSH").join("sshd.exe")
+}
+/// sshd.exe réel : celui du service `sshd` installé (composant Windows, MSI Microsoft…), sinon l'emplacement d'origine.
+pub fn sshd_exe() -> PathBuf {
+    let root = env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".into());
+    let out = Command::new("reg.exe").args(["query", r"HKLM\SYSTEM\CurrentControlSet\Services\sshd", "/v", "ImagePath"]).creation_flags(CREATE_NO_WINDOW).output();
+    out.ok()
+        .and_then(|o| crate::openssh::parse_image_path(&String::from_utf8_lossy(&o.stdout), &root))
+        .filter(|p| p.exists())
+        .unwrap_or_else(default_sshd_exe)
 }
 
 /// Masque tout secret avant écriture : clés Tailscale (tskey-…) et blocs de clé privée.

@@ -21,6 +21,8 @@ pub struct State {
     pub expires_ms: i64,
     pub installed_tailscale: bool,
     pub installed_openssh: bool,
+    /// Comment OpenSSH Server a été installé : « msi », « winget » ou « windows » (vide : inconnu ou non installé par Escale).
+    pub openssh_how: String,
     pub sshd_prev_start: String,
     pub sshd_prev_running: bool,
     pub default_fw_was_enabled: bool,
@@ -84,11 +86,12 @@ fn read(p: &PathBuf) -> String { fs::read_to_string(p).unwrap_or_default() }
 // ---------------------------------------------------------------------------------------------
 // DÉMARRAGE
 // ---------------------------------------------------------------------------------------------
-/// Message clair quand Windows ne parvient pas à installer OpenSSH Server (composant facultatif téléchargé depuis Windows Update).
+/// Message clair quand OpenSSH Server ne peut être installé par aucun des trois moyens (MSI Microsoft, winget, composant Windows).
 pub fn explain_openssh_failure(e: String) -> String {
     let l = e.to_lowercase();
-    if l.contains("sources sont introuvables") || l.contains("source files could not be found") || l.contains("0x800f0950") || l.contains("0x800f0954") || l.contains("0x800f0906") || l.contains("0x8024") {
-        format!("Windows n'a pas pu installer le composant OpenSSH Server (fichiers sources introuvables). Causes fréquentes : version de Windows de préversion (Insider), Windows Update ou serveur WSUS restreint, composants Windows endommagés. Le technicien peut installer OpenSSH Server à la main puis relancer Escale. Détail : {}", e.chars().take(160).collect::<String>())
+    let detail: String = e.chars().take(420).collect();
+    if l.contains("sources sont introuvables") || l.contains("source files could not be found") || l.contains("0x800f0950") || l.contains("0x800f081f") || l.contains("0x800f0954") || l.contains("0x800f0906") || l.contains("0x8024") {
+        format!("OpenSSH Server n'a pu être installé ni par téléchargement direct, ni par winget, ni par Windows (fichiers sources introuvables). Causes fréquentes : accès à github.com bloqué par le réseau ou un filtre, Windows Update ou serveur WSUS restreint, composants Windows endommagés. Le technicien peut installer OpenSSH Server à la main puis relancer Escale. Détail : {detail}")
     } else { e }
 }
 
@@ -243,15 +246,20 @@ Start-Service Tailscale -EA SilentlyContinue
     })?;
 
     // 3. OpenSSH Server
-    progress("Installation du service de connexion sécurisée (peut durer plusieurs minutes sur certains postes)…");
+    progress("Installation du service de connexion sécurisée (téléchargement vérifié, quelques secondes ; plus long si Windows doit le fournir)…");
     let svc = ps("$s=Get-Service sshd -EA SilentlyContinue; if($s){\"$($s.StartType)|$($s.Status)\"}else{'absent'}")?;
     if svc == "absent" {
         st.installed_openssh = true;
         st.sshd_prev_start = "Disabled".into();
         save_state(st);
-        step("Installer OpenSSH.Server (Add-WindowsCapability)", || {
-            ps("Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null; if(-not (Get-Service sshd -EA SilentlyContinue)){throw 'Service sshd introuvable après installation.'}").map(|_| ()).map_err(explain_openssh_failure)
+        let how = step("Installer OpenSSH Server (MSI Microsoft vérifié, sinon winget, sinon composant Windows)", || {
+            ps(&crate::openssh::install_script(&tmp_dir().to_string_lossy()))
+                .map(|o| o.lines().last().unwrap_or("").trim().to_string())
+                .map_err(explain_openssh_failure)
         })?;
+        st.openssh_how = how.clone();
+        save_state(st);
+        journal(&format!("OPENSSH installe par : {how} ; sshd : {}", sshd_exe().display()));
     } else {
         info("OpenSSH Server déjà présent : état d'origine restauré à la fin.");
         let (a, b) = svc.split_once('|').unwrap_or(("Manual", "Stopped"));
@@ -271,7 +279,7 @@ Start-Service Tailscale -EA SilentlyContinue
     progress("Configuration de la sécurité…");
     step(&format!("Durcir sshd_config (clé publique seule, AllowUsers {user}, journaux INFO)"), || {
         fs::create_dir_all(ssh_dir()).map_err(|e| e.to_string())?;
-        if !sshd_config().exists() {
+        if !sshd_config().exists() || read(&sshd_config()).contains(crate::openssh::STUB_MARK) {
             let def = sshd_exe().with_file_name("sshd_config_default");
             if def.exists() { fs::copy(&def, sshd_config()).map_err(|e| e.to_string())?; } else { fs::write(sshd_config(), "").map_err(|e| e.to_string())?; }
         }
@@ -418,7 +426,8 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
     }
     if st.as_ref().map(|s| s.installed_openssh).unwrap_or(false) {
         attempt("désinstallation d'OpenSSH Server (installé par Escale)", || {
-            ps("Remove-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null").map(|_| ())?;
+            let how = st.as_ref().map(|s| s.openssh_how.clone()).unwrap_or_default();
+            ps(&crate::openssh::uninstall_script(&how)).map(|_| ())?;
             remove_dir_retry(&ssh_dir())
         });
     }
@@ -447,7 +456,7 @@ mod openssh_msg_tests {
     #[test]
     fn message_clair_sur_sources_introuvables() {
         let m = explain_openssh_failure("Add-WindowsCapability : Les fichiers sources sont introuvables.".into());
-        assert!(m.contains("OpenSSH Server") && m.contains("Insider"));
+        assert!(m.contains("OpenSSH Server") && m.contains("winget"));
         assert_eq!(explain_openssh_failure("autre erreur".into()), "autre erreur");
     }
 }

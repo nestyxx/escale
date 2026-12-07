@@ -165,6 +165,10 @@ impl Logger {
 fn shell_command(cmd: &str) -> Command {
     let mut c = Command::new("cmd.exe");
     c.raw_arg(format!("/d /s /c \"{cmd}\"")).creation_flags(NO_WINDOW);
+    // scp.exe / sftp-server.exe doivent être trouvés quel que soit l'emplacement de l'OpenSSH installé (System32, Program Files).
+    if let Some(dir) = util::sshd_exe().parent() {
+        c.env("PATH", format!("{};{}", dir.display(), env::var("PATH").unwrap_or_default()));
+    }
     c
 }
 

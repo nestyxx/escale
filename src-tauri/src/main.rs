@@ -3,6 +3,7 @@
 mod account;
 mod credentials;
 mod diag;
+mod openssh;
 mod report;
 mod session;
 mod tempuser;
@@ -152,13 +153,14 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
     if has("--ssh-wrapper") { std::process::exit(wrapper::run()); } // ForceCommand de sshd : journalise puis exécute la commande du technicien
-    let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless");
+    let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless") || has("--test-openssh");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
-        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--host NOM] [--headless --auth-key-file F] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--host NOM] [--headless --auth-key-file F] [--test-openssh] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
         return;
     }
     util::set_dry(has("--dry-run"));
+    if has("--test-openssh") { openssh::self_test(); return; }
 
     let pubkey = match arg_value(&args, "--pubkey-file") {
         Some(f) => std::fs::read_to_string(&f).unwrap_or_else(|e| { eprintln!("{f} : {e}"); String::new() }),

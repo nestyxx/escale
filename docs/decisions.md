@@ -48,3 +48,7 @@ Alternatives écartées : insister avec d'autres formes de login (sshd ne résou
 ## Construction de l'exe (décision du 2026-12-07)
 
 L'adresse du broker est intégrée à la compilation (`ESCALE_BROKER_URL`) : une compilation sans elle donne un exe qui refuse les codes à 6 chiffres (incident de la 1.5.1, corrigé le jour même). Toujours construire avec `scripts/construire-escale.ps1`, qui lit l'adresse hors dépôt, signe, puis vérifie que l'adresse est dans l'exe et que la signature est valide.
+
+## Installation d'OpenSSH Server (décision du 2026-12-07, version 1.6.0)
+
+Même schéma que Tailscale : téléchargement direct chez l'éditeur avec vérification, puis winget, puis (dernier recours) le composant facultatif de Windows. Pour le MSI de Microsoft (Win32-OpenSSH), l'empreinte SHA-256 est figée dans Escale, en plus de la signature : une nouvelle version d'OpenSSH demande donc une nouvelle version d'Escale (constantes de `src/openssh.rs`). Raison : le composant Windows est lent (3 à 20 minutes) et indisponible sur certaines versions (`0x800f081f` sur Windows 11 build 26300), alors que le MSI s'installe en quelques secondes. Le MSI démarre sshd dès son installation et crée une règle de pare-feu entrante : Escale les neutralise aussitôt (voir CHANGELOG 1.6.0).

@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.5.1.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
+> **État : version 1.6.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → Tailscale → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
 
 ## Transparence pour le client
 
@@ -53,7 +53,7 @@ Sans broker, le client peut coller directement une clé d'auth Tailscale (`tskey
 | Élément | Pendant la session | À la fin |
 |---|---|---|
 | Tailscale | installé si absent (MSI officiel, **signature Authenticode vérifiée**, repli `winget`) | désinstallé **seulement si Escale l'a installé** ; déconnecté (`logout`) dans tous les cas |
-| OpenSSH Server | installé si absent (`Add-WindowsCapability`) ; sshd durci | désinstallé seulement si Escale l'a installé ; sinon état d'origine restauré |
+| OpenSSH Server | installé si absent : **MSI officiel de Microsoft** (Win32-OpenSSH, empreinte SHA-256 intégrée à Escale **et** signature Microsoft vérifiées, quelques secondes), sinon `winget`, sinon composant Windows (`Add-WindowsCapability`) ; sshd durci | désinstallé seulement si Escale l'a installé ; sinon état d'origine restauré |
 | `sshd_config` | bloc balisé **en tête** : clé publique seule, mot de passe interdit, `AllowUsers`, `LogLevel INFO`, écoute **uniquement sur l'IP Tailscale** | bloc retiré (le reste du fichier est intact) |
 | Clé publique SSH | ajoutée à `C:\ProgramData\ssh\administrators_authorized_keys` (ACL SYSTEM + Administrateurs) | seule notre ligne est retirée ; fichier supprimé s'il est vide |
 | Pare-feu | règle « Escale SSH » : TCP 22 **depuis 100.64.0.0/10 uniquement** ; la règle OpenSSH par défaut (ouverte à tous) est **désactivée** | règle supprimée, règle d'origine réactivée si elle l'était |
@@ -142,7 +142,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 
 ## Limites connues
 - **Comptes Microsoft Entra ID (ex-Azure AD)** : sshd Windows ne sait pas retrouver ces comptes (« Invalid user » dans le journal OpenSSH ; Microsoft indique que ce type de compte n'est pas pris en charge). Depuis la 1.3.0, Escale crée alors un **compte local temporaire `escale-support`** (membre des Administrateurs, mot de passe aléatoire que personne ne connaît, accepté uniquement par clé SSH, masqué de l'écran de connexion), l'indique au client dans la fenêtre et le supprime avec son profil à la fin de la session (ou par la tâche de secours). Un compte `escale-support` déjà présent et non créé par Escale n'est jamais touché. **Pas encore validé sur un poste réel** : une politique de gestion d'appareils (Intune…) pourrait bloquer la création du compte.
-- Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par `Add-WindowsCapability`, lente ou bloquée derrière WSUS), comptes de domaine Active Directory, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
+- Hypothèses encore à valider : poste vierge **sans OpenSSH** (installation par MSI Microsoft ou winget, avec le composant Windows en dernier recours ; testée sur un PC de développement via `Escale.exe --test-openssh`), comptes de domaine Active Directory, effet de `TS_NOLAUNCH`. Le nœud éphémère reste visible quelques minutes comme « offline » dans la console après `logout` avant de disparaître.
 - Sur les postes clients, la politique d'exécution PowerShell est souvent « Restricted » : lancez toujours les scripts avec `powershell -ExecutionPolicy Bypass`.
 - Fixit, lancé en session SSH (session 0, sans bureau), fonctionne avec `--silencieux --json` (testé sur la 2.3.0).
 - Si Escale est lancé depuis sa copie de secours, un dossier peut subsister (sans danger, verrouillé).
@@ -157,6 +157,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.3.0** : compte local temporaire `escale-support` pour les postes Entra ID (sshd ne retrouve pas ces comptes), journal complet des évènements sshd de la session.
 - **1.3.1** : correctif de la création du compte temporaire `escale-support` (description trop longue pour Windows).
 - **1.3.2** : correctif de l'ajout du compte temporaire au groupe Administrateurs.
+- **1.6.0** : OpenSSH Server installé par le MSI officiel de Microsoft (empreinte et signature vérifiées), repli winget puis composant Windows ; `sshd.exe` retrouvé d'après le service ; `Escale.exe --test-openssh`.
 - **1.5.1** : démarrage corrigé quand le dossier de données d'Edge (WebView2) n'est pas inscriptible (repli automatique).
 - **1.5.0** : téléchargement des journaux par le technicien (liste blanche), durée de chaque commande au journal, rapport PDF de fin d'intervention dans le skill (charte Arobase, annexes avec les journaux complets), `Test-EscaleSkill`.
 - **1.4.2** : le profil temporaire `escale-support` protégé (droits refusés) est supprimé en prenant la propriété ; un dossier de profil résiduel sans compte ne bloque plus le démarrage.

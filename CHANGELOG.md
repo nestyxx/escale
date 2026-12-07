@@ -2,6 +2,15 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.6.0] — 2026-12-07
+### Ajouté
+- **OpenSSH Server installé par un MSI officiel de Microsoft** (projet Win32-OpenSSH, version 10.4.0.0) téléchargé directement : l'empreinte SHA-256 intégrée à Escale **et** la signature Authenticode « Microsoft Corporation » sont vérifiées avant toute installation (8 secondes mesurées sur un PC de développement). Repli : `winget` (`Microsoft.OpenSSH.Preview`), puis le composant facultatif de Windows, qui reste le dernier recours. Même schéma que Tailscale. Corrige l'échec « Les fichiers sources sont introuvables » (`0x800f081f`) observé sur un poste en Windows 11 build 26300.
+- **`sshd.exe` retrouvé d'après le service `sshd`** (composant Windows ou MSI) au lieu de l'emplacement fixe de `System32` ; l'enveloppe journalisée ajoute ce dossier au `PATH` de la commande du technicien (`scp.exe`, `sftp-server.exe`).
+- **Après un MSI** : `sshd` et `ssh-agent` sont aussitôt arrêtés et désactivés, la règle de pare-feu du MSI (port 22, toutes adresses) désactivée ; une configuration minimale posée avant le MSI (écoute locale, mot de passe refusé) évite que sshd, démarré par le MSI, écoute avec sa configuration par défaut ; elle est remplacée à l'étape de durcissement.
+- **Retrait** adapté au mode d'installation (désinstallation du MSI par son code produit, ou du composant Windows), noté dans l'état de session (`openssh_how`) et au journal (`OPENSSH installe par : …`).
+- **`Escale.exe --test-openssh`** : essaie la chaîne d'installation sans session ni Tailscale, contrôle l'état obtenu (service arrêté et désactivé, pare-feu, port 22), désinstalle et contrôle le retrait ; compte rendu dans `C:\ProgramData\Escale	est-openssh.txt`. Sans effet si OpenSSH Server est déjà présent.
+- Tests unitaires : scripts générés (ordre MSI, winget, Windows ; syntaxe PowerShell valide), chemin de `sshd.exe`, empreinte et code produit.
+
 ## [1.5.1] — 2026-12-07
 ### Corrigé
 - **Démarrage impossible sur certains postes** : « Création du répertoire de données impossible : Microsoft Edge ne peut pas lire ni écrire dans son répertoire de données » (`%LOCALAPPDATA%\io.github.nestyxx.escale\EBWebView`). Escale vérifie maintenant que ce dossier est inscriptible et, sinon, bascule sur `%ProgramData%\Escale\webview` (ou, à défaut, un dossier temporaire) ; le repli est noté dans `C:\escale-log.txt`. Test unitaire ajouté.
