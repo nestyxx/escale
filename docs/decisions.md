@@ -44,3 +44,7 @@ Décision : pour ces postes uniquement, Escale crée un compte local `escale-sup
 - La fenêtre informe le client ; `C:\escale-log.txt` note la création et la suppression.
 
 Alternatives écartées : insister avec d'autres formes de login (sshd ne résout pas le compte) ; utiliser un autre compte administrateur du poste (identité d'un tiers, inconnue d'Escale). Limite connue : une politique de gestion d'appareils (Intune…) pourrait empêcher la création du compte ; non testé sur un poste réel.
+
+## Construction de l'exe (décision du 2026-12-07)
+
+L'adresse du broker est intégrée à la compilation (`ESCALE_BROKER_URL`) : une compilation sans elle donne un exe qui refuse les codes à 6 chiffres (incident de la 1.5.1, corrigé le jour même). Toujours construire avec `scripts/construire-escale.ps1`, qui lit l'adresse hors dépôt, signe, puis vérifie que l'adresse est dans l'exe et que la signature est valide.
