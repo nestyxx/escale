@@ -28,7 +28,7 @@ section.suite h2 { break-after: avoid; }
 section.annexe { break-before: page; }
 .carte { background: var(--teinte); border: .5pt solid var(--teinte2); padding: 5mm 6mm; }
 .carte p:last-child { margin-bottom: 0; }
-.pastille { display: inline-block; padding: .4mm 2.4mm; font: 600 7.5pt "Inter", sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: #5b6b82; }
+.pastille { white-space: nowrap; display: inline-block; padding: .4mm 2.4mm; font: 600 7.5pt "Inter", sans-serif; letter-spacing: .04em; text-transform: uppercase; color: #fff; background: #5b6b82; }
 .pastille.ok { background: var(--ok); } .pastille.warn { background: var(--warn); } .pastille.bad { background: var(--bad); } .pastille.none { background: #8b97a8; }
 table.tab { width: 100%; border-collapse: collapse; margin: 0 0 4mm; font-size: 8.8pt; }
 table.tab th { text-align: left; font: 600 7.5pt "Inter", sans-serif; letter-spacing: .1em; text-transform: uppercase; color: #fff; background: var(--encre); padding: 1.8mm 2.5mm; }

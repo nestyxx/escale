@@ -5,7 +5,7 @@ Le poste est joint par SSH (Tailscale) : `ssh support-<pc>-<xxxx>` (voir `~/.ssh
 
 ## Règles absolues
 1. **Lecture seule par défaut.** Aucune modification (registre, services, fichiers, installation, désinstallation, redémarrage, `sfc`/`DISM /RestoreHealth`, nettoyage…) sans l'**accord explicite d'Alexandre dans cette conversation**, pour l'action précise.
-2. **Ordre de travail** : (1) diagnostic PowerShell lecture seule (`diagnostics.md`) → (2) `Fixit --diagnostic` puis `--problemes` → (3) `--simulation` de l'action envisagée → (4) action réelle UNIQUEMENT après accord explicite d'Alexandre.
+2. **Ordre de travail** : (1) diagnostic PowerShell lecture seule (`diagnostics.md`) → (2) `Fixit --diagnostic` puis `--problemes` quand le catalogue couvre le sujet ; sinon, ton analyse (journaux, registre, pilotes, réseau, documentation, recherche web depuis le poste du technicien, sans donnée identifiante) → (3) `--simulation` de l'action envisagée → (4) action réelle UNIQUEMENT après accord explicite d'Alexandre, commande exacte montrée, valeur d'origine notée.
 3. **Jamais `--forcer`** (postes gérés domaine/Entra ID/Intune) sans décision explicite d'Alexandre. `Invoke-Fixit` le refuse.
 4. **Aucune exfiltration de données personnelles** : ne lis pas les documents, mails, historiques de navigation, mots de passe, clés Wi-Fi, contenu des profils utilisateurs. Journaux d'événements : relève codes/sources/horodatages, pas de contenu personnel. Ne copie rien hors du poste sauf les constats techniques.
 5. **Pas d'élargissement** : n'installe aucun outil, n'ouvre aucun port, ne crée aucun compte, ne touche pas à Tailscale/sshd/pare-feu (c'est le script du client qui les gère et les nettoie).

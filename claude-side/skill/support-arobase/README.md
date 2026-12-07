@@ -43,8 +43,8 @@ Le skill est distribué comme **plug-in Claude** `arobase-support` : un fichier 
 | `Meta` | `Client`, `Poste`, `Technicien`, `Date`, `Reference` (facultatif : générée sinon) |
 | `Resume` | `Probleme`, `Conclusion`, `Urgence` (`OK`, `A_SURVEILLER`, `A_CORRIGER`) |
 | `InfosPoste` | liste de `{Titre, Lignes:[{Libelle, Valeur}]}` : système, matériel, disques, réseau, sécurité, mises à jour, logiciels |
-| `Constats` | liste de `{Gravite (critique/important/moyen/info), Titre, Detail, Source}` |
-| `Actions` | liste de `{Commande, Code, Resultat, Verification}` |
+| `Constats` | liste de `{Gravite (critique/important/moyen/info), Titre, Detail, Source, Statut (Vérifié / Hypothèse non vérifiée, facultatif)}` |
+| `Actions` | liste de `{Origine (Fixit / Commande libre, facultatif), Commande, Code, Resultat, Verification}` |
 | `NonFait` | liste de textes : ce qui n'a pas été fait ou reste à décider |
 | `Conseils` | liste de `{Priorite (haute/moyenne/basse), Texte}` |
 | `Audit` | le JSON de Fixit (`Invoke-EscaleFixit` → `.Json`) |

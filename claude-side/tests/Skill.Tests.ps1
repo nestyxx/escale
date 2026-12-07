@@ -113,6 +113,7 @@ Describe 'Rapport PDF' {
         $d = Get-Content (Join-Path $dossier 'exemples/donnees-fictives.json') -Raw -Encoding UTF8
         $h = New-EscaleReportHtml -Donnees $d
         foreach ($attendu in 'Rapport d''intervention à distance', 'Annexe A', 'Annexe B', 'ARO-EXEMPLE-0001', 'Entreprise Exemple', 'counter(page)', 'Sortie JSON du diagnostic Fixit') { if ($h -notmatch [regex]::Escape($attendu)) { throw "absent : $attendu" } }
+        foreach ($etiquette in 'Fixit', 'Commande libre', 'Hypoth&egrave;se non v&eacute;rifi&eacute;e', 'V&eacute;rifi&eacute;') { if ($h -notmatch [regex]::Escape($etiquette)) { throw "étiquette absente du rapport : $etiquette" } }
         if ($h -match 'kEXEMPLE123' -or $h -match 'abcdefgh12345678') { throw 'secret non masqué dans le HTML' }
         $vide = New-EscaleReportHtml -Donnees '{"Meta":{"Client":"X"}}'
         if (([regex]::Matches($vide, 'non renseigné')).Count -lt 5) { throw 'sections vides sans « non renseigné »' }

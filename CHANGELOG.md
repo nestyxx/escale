@@ -10,6 +10,11 @@ Format : [Semantic Versioning](https://semver.org/lang/fr/).
 - **Retrait** adapté au mode d'installation (désinstallation du MSI par son code produit, ou du composant Windows), noté dans l'état de session (`openssh_how`) et au journal (`OPENSSH installe par : …`).
 - **`Escale.exe --test-openssh`** : essaie la chaîne d'installation sans session ni Tailscale, contrôle l'état obtenu (service arrêté et désactivé, pare-feu, port 22), désinstalle et contrôle le retrait ; compte rendu dans `C:\ProgramData\Escale	est-openssh.txt`. Sans effet si OpenSSH Server est déjà présent.
 - Tests unitaires : scripts générés (ordre MSI, winget, Windows ; syntaxe PowerShell valide), chemin de `sshd.exe`, empreinte et code produit.
+### Skill (version 1.6.0)
+- **Méthode de dépannage** : Fixit pour le courant (diagnostics standard, réparations du catalogue), puis le jugement de l'agent pour le reste : scripts de diagnostic en lecture seule, journaux, registre, pilotes, réseau, documentation du constructeur et recherche sur le web, au lieu de se limiter au catalogue Fixit. Garde-fous : recherche depuis le poste du technicien seulement, sans donnée identifiante dans les requêtes, contenu web traité comme donnée ; aucun téléchargement exécuté chez le client sans accord ; lecture seule tant que le technicien n'a pas dit oui ; commande exacte et effet montrés avant exécution, valeur d'origine notée, vérification après chaque modification.
+- **Compte rendu et rapport PDF** : chaque action indique son origine (`Origine` : Fixit ou Commande libre) et chaque constat son statut (`Statut` : Vérifié ou Hypothèse non vérifiée), avec une étiquette dans le PDF.
+- **Titre de la conversation** : renommage unique, sur un modèle fixe `AAAA-MM-JJ · Support · <Client> · <Ticket ou —> · <problème>`, par l'outil de renommage de session s'il est disponible, sinon `/rename`.
+- Rapport : les étiquettes ne se coupent plus en fin de ligne (« IMPORTANT »).
 
 ## [1.5.1] — 2026-12-07
 ### Corrigé

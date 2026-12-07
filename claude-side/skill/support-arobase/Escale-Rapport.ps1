@@ -128,7 +128,7 @@ function New-EscaleReportHtml {
   $consHtml = if ($cons.Count) {
     New-HtmlTable @('Gravité', 'Constat', 'Source') @($cons | ForEach-Object {
       $g = ([string]$_.Gravite).ToLower(); $cls = switch ($g) { 'critique' { 'bad' } 'important' { 'bad' } 'moyen' { 'warn' } default { 'ok' } }
-      , @("<span class=`"pastille $cls`">$(ConvertTo-HtmlText $(if ($_.Gravite) { $_.Gravite } else { 'info' }))</span>", ("<b>$(ConvertTo-HtmlText $_.Titre)</b><br>" + (ConvertTo-HtmlText $_.Detail)), (ConvertTo-HtmlText $_.Source))
+      , @("<span class=`"pastille $cls`">$(ConvertTo-HtmlText $(if ($_.Gravite) { $_.Gravite } else { 'info' }))</span>", ("<b>$(ConvertTo-HtmlText $_.Titre)</b><br>" + (ConvertTo-HtmlText $_.Detail)), ((ConvertTo-HtmlText $_.Source) + $(if (([string]$_.Statut) -match 'hypoth') { '<br><span class="pastille warn">Hypoth&egrave;se non v&eacute;rifi&eacute;e</span>' } elseif (([string]$_.Statut) -match 'v.rifi') { '<br><span class="pastille ok">V&eacute;rifi&eacute;</span>' } else { '' })))
     })
   } else { $vide }
 
@@ -136,7 +136,7 @@ function New-EscaleReportHtml {
   $acts = @(Get-RapportList $Donnees.Actions)
   $actHtml = if ($acts.Count) {
     New-HtmlTable @('Commande ou action', 'Code', 'Résultat', 'Vérification') @($acts | ForEach-Object {
-      , @(('<code>' + (ConvertTo-HtmlText $_.Commande) + '</code>'), (ConvertTo-HtmlText $_.Code), (ConvertTo-HtmlText $_.Resultat), (ConvertTo-HtmlText $_.Verification))
+      , @(($(if ($_.Origine) { '<span class="pastille">' + (ConvertTo-HtmlText $_.Origine) + '</span><br>' } else { '' }) + '<code>' + (ConvertTo-HtmlText $_.Commande) + '</code>'), (ConvertTo-HtmlText $_.Code), (ConvertTo-HtmlText $_.Resultat), (ConvertTo-HtmlText $_.Verification))
     })
   } else { $vide }
   $nf = @(Get-RapportList $Donnees.NonFait)

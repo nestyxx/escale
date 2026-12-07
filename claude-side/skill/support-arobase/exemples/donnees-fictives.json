@@ -7,11 +7,13 @@
     { "Titre": "Sécurité", "Lignes": [ { "Libelle": "Antivirus", "Valeur": "Exemple Antivirus (actif)" }, { "Libelle": "Pare-feu", "Valeur": "Activé" }, { "Libelle": "Chiffrement", "Valeur": "BitLocker actif sur C:" } ] }
   ],
   "Constats": [
-    { "Gravite": "important", "Titre": "Disque système presque plein", "Detail": "28 Go libres sur 476 Go ; le dossier Temp occupe 11 Go.", "Source": "Fixit (diagnostic)" },
-    { "Gravite": "info", "Titre": "Mises à jour Windows à jour", "Detail": "Dernier correctif installé il y a 6 jours.", "Source": "Journal des mises à jour" }
+    { "Gravite": "important", "Titre": "Disque système presque plein", "Detail": "28 Go libres sur 476 Go ; le dossier Temp occupe 11 Go.", "Source": "Fixit (diagnostic)", "Statut": "Vérifié" },
+    { "Gravite": "info", "Titre": "Mises à jour Windows à jour", "Detail": "Dernier correctif installé il y a 6 jours.", "Source": "Journal des mises à jour", "Statut": "Vérifié" },
+    { "Gravite": "moyen", "Titre": "Pilote réseau ancien", "Detail": "Le pilote date de 2021 ; un lien avec les coupures Wi-Fi décrites est possible, non vérifié.", "Source": "Analyse (documentation constructeur)", "Statut": "Hypothèse non vérifiée" }
   ],
   "Actions": [
-    { "Commande": "Fixit --action=rapide.nettoyage --simulation", "Code": "0", "Resultat": "Simulation : 14 Go récupérables", "Verification": "Aucune modification faite" }
+    { "Origine": "Fixit", "Commande": "Fixit --action=rapide.nettoyage --simulation", "Code": "0", "Resultat": "Simulation : 14 Go récupérables", "Verification": "Aucune modification faite" },
+    { "Origine": "Commande libre", "Commande": "Get-NetAdapterAdvancedProperty -Name Wi-Fi", "Code": "0", "Resultat": "Lecture seule : économie d'énergie de la carte active", "Verification": "Aucune modification faite" }
   ],
   "NonFait": [ "Nettoyage réel non exécuté : en attente de l'accord du client." ],
   "Conseils": [
