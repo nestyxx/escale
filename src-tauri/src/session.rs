@@ -84,6 +84,14 @@ fn read(p: &PathBuf) -> String { fs::read_to_string(p).unwrap_or_default() }
 // ---------------------------------------------------------------------------------------------
 // DÉMARRAGE
 // ---------------------------------------------------------------------------------------------
+/// Message clair quand Windows ne parvient pas à installer OpenSSH Server (composant facultatif téléchargé depuis Windows Update).
+pub fn explain_openssh_failure(e: String) -> String {
+    let l = e.to_lowercase();
+    if l.contains("sources sont introuvables") || l.contains("source files could not be found") || l.contains("0x800f0950") || l.contains("0x800f0954") || l.contains("0x800f0906") || l.contains("0x8024") {
+        format!("Windows n'a pas pu installer le composant OpenSSH Server (fichiers sources introuvables). Causes fréquentes : version de Windows de préversion (Insider), Windows Update ou serveur WSUS restreint, composants Windows endommagés. Le technicien peut installer OpenSSH Server à la main puis relancer Escale. Détail : {}", e.chars().take(160).collect::<String>())
+    } else { e }
+}
+
 pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, String> {
     if !dry() && !sshcfg::valid_authkey(key) { return Err("Ce code de session n'a pas le bon format.".into()); }
     let pubkey = sshcfg::validate_pubkey(&cfg.pubkey)?;
@@ -242,7 +250,7 @@ Start-Service Tailscale -EA SilentlyContinue
         st.sshd_prev_start = "Disabled".into();
         save_state(st);
         step("Installer OpenSSH.Server (Add-WindowsCapability)", || {
-            ps("Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null; if(-not (Get-Service sshd -EA SilentlyContinue)){throw 'Service sshd introuvable après installation.'}").map(|_| ())
+            ps("Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null; if(-not (Get-Service sshd -EA SilentlyContinue)){throw 'Service sshd introuvable après installation.'}").map(|_| ()).map_err(explain_openssh_failure)
         })?;
     } else {
         info("OpenSSH Server déjà présent : état d'origine restauré à la fin.");
@@ -431,4 +439,15 @@ elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e
     if !dry() { let _ = fs::remove_file(&lock); }
     // Dernière étape : si le nettoyage tourne DANS la tâche, la supprimer l'interrompt (tout le reste est déjà fait).
     attempt("suppression de la tâche planifiée de secours", || ps(&format!("if(Get-ScheduledTask -TaskName '{TASK}' -EA SilentlyContinue){{ Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false }}")).map(|_| ()));
+}
+
+#[cfg(test)]
+mod openssh_msg_tests {
+    use super::explain_openssh_failure;
+    #[test]
+    fn message_clair_sur_sources_introuvables() {
+        let m = explain_openssh_failure("Add-WindowsCapability : Les fichiers sources sont introuvables.".into());
+        assert!(m.contains("OpenSSH Server") && m.contains("Insider"));
+        assert_eq!(explain_openssh_failure("autre erreur".into()), "autre erreur");
+    }
 }

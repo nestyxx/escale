@@ -2,6 +2,12 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.5.1] — 2026-12-07
+### Corrigé
+- **Démarrage impossible sur certains postes** : « Création du répertoire de données impossible : Microsoft Edge ne peut pas lire ni écrire dans son répertoire de données » (`%LOCALAPPDATA%\io.github.nestyxx.escale\EBWebView`). Escale vérifie maintenant que ce dossier est inscriptible et, sinon, bascule sur `%ProgramData%\Escale\webview` (ou, à défaut, un dossier temporaire) ; le repli est noté dans `C:\escale-log.txt`. Test unitaire ajouté.
+- **Message clair quand Windows ne peut pas installer OpenSSH Server** (« Les fichiers sources sont introuvables », observé sur une version de Windows de préversion) : causes probables et marche à suivre (installation manuelle puis nouvel essai) au lieu du seul message de Windows.
+- **Journaux avec accents lisibles** : `C:\escale-log.txt` et les journaux de session sont écrits avec la marque UTF-8 (BOM) à la création ; PowerShell 5.1 n'affiche plus `Ã©`. Un journal déjà commencé sans marque reste inchangé : `Get-Content -Encoding UTF8` le lit correctement.
+
 ## [1.5.0] — 2026-12-06
 ### Ajouté
 - **Téléchargement des journaux** par le technicien (`scp` du poste vers le technicien) : l'enveloppe `--ssh-wrapper` n'accepte que `C:\escale-log.txt`, `C:\fixit-log.txt` et les journaux de session d'Escale ; tout autre fichier, joker ou `..` est refusé et journalisé « téléchargement REFUSÉ ». Les envois sont journalisés « transfert (envoi) », les téléchargements « transfert (téléchargement) ».

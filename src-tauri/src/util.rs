@@ -53,10 +53,17 @@ pub fn log(level: &str, msg: &str) {
     println!("{line}");
     if dry() { return; } // simulation : jamais d'écriture sur disque
     if fs::create_dir_all(work_dir()).is_ok() {
-        if let Ok(mut f) = fs::OpenOptions::new().create(true).append(true).open(log_file()) {
+        if let Ok(mut f) = open_text_log(log_file()) {
             let _ = writeln!(f, "{line}");
         }
     }
+}
+/// Ouvre un journal lisible en ajout ; s'il est vide, y écrit la marque UTF-8 (BOM) pour que PowerShell 5.1 et le
+/// Bloc-notes affichent correctement les accents. Les journaux déjà commencés sans marque restent inchangés.
+pub fn open_text_log(path: impl AsRef<std::path::Path>) -> std::io::Result<fs::File> {
+    let mut f = fs::OpenOptions::new().create(true).append(true).open(path)?;
+    if f.metadata().map(|m| m.len() == 0).unwrap_or(false) { let _ = f.write_all(&[0xEF, 0xBB, 0xBF]); }
+    Ok(f)
 }
 /// Historique lisible a la racine, comme C:\fixit-log.txt : C:\escale-log.txt.
 pub fn journal(msg: &str) {
@@ -205,5 +212,19 @@ mod tests {
         assert_eq!(b64(b"Man"), "TWFu");
         assert_eq!(b64(b"Ma"), "TWE=");
         assert_eq!(b64(b"M"), "TQ==");
+    }
+}
+
+#[cfg(test)]
+mod bom_tests {
+    #[test]
+    fn marque_utf8_une_seule_fois() {
+        let p = std::env::temp_dir().join(format!("escale-bom-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        { use std::io::Write; let mut f = super::open_text_log(&p).unwrap(); writeln!(f, "é").unwrap(); }
+        { use std::io::Write; let mut f = super::open_text_log(&p).unwrap(); writeln!(f, "è").unwrap(); }
+        let b = std::fs::read(&p).unwrap(); let _ = std::fs::remove_file(&p);
+        assert_eq!(&b[..3], b"\xEF\xBB\xBF");
+        assert_eq!(b.windows(3).filter(|w| *w == b"\xEF\xBB\xBF").count(), 1);
     }
 }

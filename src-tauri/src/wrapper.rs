@@ -141,7 +141,7 @@ impl Logger {
         let now = chrono::Local::now();
         let j = serde_json::json!({ "t": now.format("%H:%M:%S").to_string(), "k": "end", "x": code.to_string(), "d": secs });
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.feed) { let _ = writeln!(f, "{j}"); }
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.hist) {
+        if let Ok(mut f) = util::open_text_log(&self.hist) {
             let _ = f.write_all(format!("{} | {} | escale | FIN | code {code} | duree {secs} s\r\n", now.format("%Y-%m-%d %H:%M:%S"), self.who).as_bytes());
         }
     }
@@ -153,7 +153,7 @@ impl Logger {
         let j = serde_json::json!({ "t": now.format("%H:%M:%S").to_string(), "k": kind, "x": t });
         if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.feed) { let _ = writeln!(f, "{j}"); }
         let label = match kind { "cmd" => "COMMANDE", "out" => "RESULTAT", "end" => "FIN", "xfer" => "TRANSFERT", _ => "SHELL" };
-        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&self.hist) {
+        if let Ok(mut f) = util::open_text_log(&self.hist) {
             let ts = now.format("%Y-%m-%d %H:%M:%S");
             let mut s = String::new();
             for l in t.lines().filter(|l| !l.trim().is_empty()) { s.push_str(&format!("{ts} | {} | escale | {label} | {l}\r\n", self.who)); }

@@ -126,6 +126,28 @@ fn arg_value(args: &[String], name: &str) -> Option<String> {
     args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned()
 }
 
+/// Le dossier de données de WebView2 doit être inscriptible. Sinon (profil protégé, élévation par un autre compte,
+/// redirection, antivirus) Edge refuse de démarrer : on bascule alors sur un dossier de %ProgramData%\Escale.
+fn writable_dir(d: &std::path::Path) -> bool {
+    if std::fs::create_dir_all(d).is_err() { return false; }
+    let t = d.join(".escale-test");
+    let ok = std::fs::write(&t, b"x").is_ok();
+    let _ = std::fs::remove_file(&t);
+    ok
+}
+fn prepare_webview_dir() {
+    if std::env::var_os("WEBVIEW2_USER_DATA_FOLDER").is_some() { return; }
+    let default = std::env::var_os("LOCALAPPDATA").map(|b| std::path::PathBuf::from(b).join("io.github.nestyxx.escale").join("EBWebView"));
+    if default.as_deref().map(writable_dir).unwrap_or(false) { return; }
+    for alt in [util::program_data().join("Escale").join("webview"), std::env::temp_dir().join("Escale-webview")] {
+        if writable_dir(&alt) {
+            unsafe { std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &alt); }
+            util::journal(&format!("WebView2 : dossier de donnees par defaut inutilisable, repli sur {}", alt.display()));
+            return;
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let has = |f: &str| args.iter().any(|a| a == f);
@@ -184,6 +206,7 @@ fn main() {
         }
         return;
     }
+    prepare_webview_dir();
     let shared: Sh = Arc::new(Shared { cfg, broker, active: Mutex::new(None) });
     tauri::Builder::default()
         .manage(shared)
@@ -202,4 +225,17 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("erreur au lancement d'Escale");
+}
+
+#[cfg(test)]
+mod webview_tests {
+    #[test]
+    fn dossier_inscriptible_ou_non() {
+        let base = std::env::temp_dir().join(format!("escale-wv-{}", std::process::id()));
+        assert!(super::writable_dir(&base.join("a")));
+        // un « dossier » placé sous un fichier ordinaire ne peut pas être créé
+        let f = base.join("fichier"); std::fs::write(&f, b"x").unwrap();
+        assert!(!super::writable_dir(&f.join("b")));
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }
