@@ -2,6 +2,14 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [Skill 1.7.2] — 2026-12-15
+### Corrigé
+- **Clé SSH jetable avec une phrase secrète involontaire sous PowerShell 7** : `ssh-keygen -N '""'` donne une chaîne vide sous Windows PowerShell 5.1 mais la phrase secrète littérale `""` sous PowerShell 7.3 et plus. La clé était alors refusée en `BatchMode` (« Permission denied (publickey) »), des codes à 6 chiffres étaient brûlés pour rien et le message orientait à tort vers un compte Entra ID. `New-EscaleSession` lance maintenant `ssh-keygen` par `Start-Process` avec une ligne de commande explicite (même résultat sous 5.1 et 7.x) puis **vérifie que la clé se charge sans phrase secrète** ; sinon il s'arrête avant d'afficher un code.
+- **Diagnostic de `Wait-EscaleSession`** : après trois refus, une sonde `ssh -vv` distingue « le serveur accepte la clé mais le poste ne la signe pas » (clé locale inutilisable : nouvelle session) de « le serveur n'accepte pas la clé » (piste Entra ID, journal `SSH REFUS`). La piste Entra ID n'est plus donnée quand le serveur accepte la clé.
+- Contrôle des autres appels natifs (`ssh`, `scp`, `ssh-keygen -R`) : aucun autre argument vide ou contenant des guillemets ; seule la commande distante de `Invoke-EscaleSsh` peut en contenir (les scripts passent par `-EncodedCommand`, sans guillemets).
+### Ajouté
+- `claude-side/tests/Verifier-Cle-Jetable.ps1` (broker simulé, profil temporaire) et deux tests Pester qui le lancent sous Windows PowerShell 5.1 et sous PowerShell 7 si présent.
+
 ## [1.7.1] — 2026-12-15
 ### Corrigé
 - **Échec d'installation de Tailscale sans message** : quand le téléchargement direct du MSI échouait puis que `winget` échouait aussi, l'erreur était vide (« ECHEC au demarrage : »). Le message indique maintenant la cause du téléchargement direct **et** le code et la sortie de `winget`, ou « winget absent ». La cause de l'échec observé sur un poste client reste à établir avec ce message.

@@ -129,3 +129,17 @@ Describe 'Rapport PDF' {
         if (-not $ok) { throw "pages : $($r.Pages)" }
     }
 }
+
+Describe 'Clé jetable sans phrase secrète (Windows PowerShell 5.1 et PowerShell 7)' {
+    $script = Join-Path $PSScriptRoot 'Verifier-Cle-Jetable.ps1'
+    It 'se charge sans phrase secrète sous Windows PowerShell 5.1' {
+        $r = (& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $r -notmatch 'OK') { throw "clé avec phrase secrète : $r" }
+    }
+    It 'se charge sans phrase secrète sous PowerShell 7 (si présent)' {
+        $pwsh = Get-Command pwsh.exe -ErrorAction SilentlyContinue
+        if (-not $pwsh) { return }
+        $r = (& $pwsh.Source -NoProfile -File $script 2>&1 | Out-String)
+        if ($LASTEXITCODE -ne 0 -or $r -notmatch 'OK') { throw "clé avec phrase secrète : $r" }
+    }
+}

@@ -25,7 +25,12 @@ function New-EscaleSession {
   $dir = Join-Path $script:ConfDir "sessions"; New-Item -ItemType Directory -Force $dir | Out-Null
   $id = [guid]::NewGuid().ToString('N').Substring(0, 8)
   $key = Join-Path $dir "k-$id"
-  & ssh-keygen.exe -q -t ed25519 -N '""' -C "escale-$id" -f $key | Out-Null
+  # Phrase secrete VIDE : la forme -N '""' donne une phrase secrete litterale sous PowerShell 7 (la cle est alors refusee en BatchMode).
+  # Start-Process transmet la ligne telle quelle : meme resultat sous Windows PowerShell 5.1 et PowerShell 7.
+  Start-Process -FilePath ssh-keygen.exe -ArgumentList ('-q -t ed25519 -N "" -C escale-{0} -f "{1}"' -f $id, $key) -Wait -NoNewWindow
+  $chk = Start-Process -FilePath ssh-keygen.exe -ArgumentList ('-y -P "" -f "{0}"' -f $key) -Wait -NoNewWindow -PassThru -RedirectStandardOutput "$key.chk"
+  Remove-Item "$key.chk" -Force -EA SilentlyContinue
+  if ($chk.ExitCode -ne 0) { throw "Cle jetable protegee par une phrase secrete (inattendu) : $key" }
   $pub = (Get-Content "$key.pub" -Raw).Trim()
   $body = @{ sshPublicKey = $pub; maxMinutes = $MaxMinutes } | ConvertTo-Json -Compress
   $r = Invoke-RestMethod -Uri ($c.brokerUrl.TrimEnd('/') + '/create') -Method Post -ContentType 'application/json' `
@@ -72,10 +77,21 @@ function Wait-EscaleSession {
     # Refus d'authentification (et non réseau pas prêt) : inutile d'insister pendant 10 minutes.
     if ($dernier -match 'Permission denied|Connection reset|Connection closed|too many authentication') { $refus++ } else { $refus = 0 }
     if ($refus -ge 3) {
-      throw ("Le poste répond mais refuse l'authentification SSH (login essayé : '$user'). Dernier message : $dernier`n" +
-             "Pistes : (1) compte Microsoft Entra ID (AzureAD\...) : Windows OpenSSH ne le prend pas officiellement en charge ; " +
-             "(2) demander au client le contenu des lignes « SSH REFUS » de C:\escale-log.txt ; " +
-             "(3) ne pas insister avec d'autres formes de login : décider avec Alexandre.")
+      # Une seule sonde détaillée : le serveur accepte-t-il la clé, et le client la signe-t-il ? (-vv)
+      $known = Join-Path $script:ConfDir "known_hosts"
+      $v = (& ssh.exe -vv -i $Session.Key -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=8 "-oUserKnownHostsFile=$known" -o StrictHostKeyChecking=accept-new -l $Session.User $Session.Host hostname 2>&1 | Out-String)
+      $accepte = $v -match 'Server accepts key'; $nonSigne = $v -match 'did not send a packet'
+      if ($accepte -and $nonSigne) {
+        throw ("Le serveur accepte la clé mais ce poste ne la signe pas : la clé jetable locale est inutilisable (phrase secrète involontaire, droits du fichier). " +
+               "Ce n'est PAS un problème de compte Windows du client. Créer une nouvelle session (New-EscaleSession) avec un code neuf. Clé : $($Session.Key)")
+      }
+      if (-not $accepte) {
+        throw ("Le poste répond mais le serveur n'accepte pas la clé (login essayé : '$user'). Dernier message : $dernier" + "`n" +
+               "Pistes : (1) compte Microsoft Entra ID (AzureAD\...) : Windows OpenSSH ne le prend pas officiellement en charge ; " +
+               "(2) demander au client le contenu des lignes « SSH REFUS » de C:\escale-log.txt ; " +
+               "(3) code déjà utilisé avec une autre clé : en recréer un ; ne pas insister avec d'autres formes de login : décider avec Alexandre.")
+      }
+      throw "Le poste répond mais l'authentification SSH échoue (login essayé : '$user'). Dernier message : $dernier. Relancer avec ssh -vv pour le détail."
     }
     Start-Sleep -Seconds $PollSec
   }
