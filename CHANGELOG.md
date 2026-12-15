@@ -2,6 +2,10 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.7.1] — 2026-12-15
+### Corrigé
+- **Échec d'installation de Tailscale sans message** : quand le téléchargement direct du MSI échouait puis que `winget` échouait aussi, l'erreur était vide (« ECHEC au demarrage : »). Le message indique maintenant la cause du téléchargement direct **et** le code et la sortie de `winget`, ou « winget absent ». La cause de l'échec observé sur un poste client reste à établir avec ce message.
+
 ## [1.7.0] — 2026-12-10
 ### Modifié
 - **Plus aucune dépendance au compte Tailscale** : Escale se connecte à un serveur **Headscale** auto-hébergé. Le client Tailscale officiel est toujours utilisé (version 1.80 minimum, sinon message clair), seul le serveur de contrôle change : `tailscale up … --login-server=<adresse>`.

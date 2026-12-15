@@ -199,8 +199,13 @@ try {{
   $p = Start-Process msiexec.exe -ArgumentList "/i `"$msi`" /qn /norestart TS_NOLAUNCH=true" -Wait -PassThru
   if($p.ExitCode -notin 0,3010){{ throw "msiexec $($p.ExitCode)" }}
 }} catch {{
-  if(-not (Get-Command winget.exe -EA SilentlyContinue)){{ throw "Installation de Tailscale impossible : $($_.Exception.Message)" }}
-  winget.exe install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements | Out-Null
+  $e1 = $_.Exception.Message
+  if(-not (Get-Command winget.exe -EA SilentlyContinue)){{ throw "Installation de Tailscale impossible (winget absent). Telechargement direct : $e1" }}
+  $ErrorActionPreference = 'Continue'
+  $w = (winget.exe install --id Tailscale.Tailscale -e --silent --accept-package-agreements --accept-source-agreements 2>&1 | Out-String).Trim()
+  $wc = $LASTEXITCODE
+  $ErrorActionPreference = 'Stop'
+  if($wc -ne 0){{ if($w.Length -gt 300){{ $w = $w.Substring(0,300) }}; throw "Installation de Tailscale impossible. Telechargement direct : $e1 ; winget (code $wc) : $w" }}
 }} finally {{ Remove-Item $msi -Force -EA SilentlyContinue }}
 Start-Service Tailscale -EA SilentlyContinue
 "#, tmp = tmp_dir().display()))?;
