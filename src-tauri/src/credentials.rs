@@ -1,6 +1,6 @@
-//! Origine des identifiants de session : SEUL point d'entrée pour obtenir clé Tailscale + clé publique SSH + durée.
+//! Origine des identifiants de session : SEUL point d'entrée pour obtenir clé de pré-autorisation Headscale + serveur + clé publique SSH + durée.
 //!  - Broker (par défaut) : le client tape un code à 6 chiffres ; Escale l'échange auprès du broker (voir docs/broker.md).
-//!  - Direct : le client colle une clé d'auth Tailscale (tskey-…) ; la clé publique SSH vient de l'exe (ou --pubkey-file).
+//!  - Direct : le client colle une clé de pré-autorisation (hskey-… ; avec --login-server) ; la clé publique SSH vient de l'exe (ou --pubkey-file).
 //!    Mode utile sans broker (auto-hébergement minimal, tests).
 use crate::{session::Config, sshcfg, util::{ps, warn, error}};
 use serde_json::Value;
@@ -11,11 +11,11 @@ pub enum Provider { Broker, Direct }
 #[derive(Debug)]
 pub struct Credentials { pub auth_key: String, pub cfg: Config }
 
-/// 6 chiffres → broker ; « tskey-… » → direct.
+/// 6 chiffres → broker ; « hskey-… » (ou « tskey-… ») → direct.
 pub fn provider_for(code: &str) -> Result<Provider, String> {
     let c = code.trim();
     if c.len() == 6 && c.chars().all(|x| x.is_ascii_digit()) { Ok(Provider::Broker) }
-    else if c.starts_with("tskey-") { Ok(Provider::Direct) }
+    else if c.starts_with("tskey-") || c.starts_with("hskey-") { Ok(Provider::Direct) }
     else { Err("Le code doit comporter 6 chiffres.".into()) }
 }
 
@@ -24,7 +24,7 @@ pub fn get_session_credentials(base: &Config, broker_url: &str, code: &str) -> R
     match provider_for(code)? {
         Provider::Direct => {
             if !sshcfg::valid_authkey(code) { return Err("Ce code de session n'a pas le bon format.".into()); }
-            Ok(Credentials { auth_key: code.into(), cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone(), host: None } })
+            Ok(Credentials { auth_key: code.into(), cfg: Config { pubkey: base.pubkey.clone(), max_minutes: base.max_minutes, allow_user: base.allow_user.clone(), host: None, login_server: base.login_server.clone() } })
         }
         Provider::Broker => {
             if broker_url.is_empty() { return Err("Ce Escale n'est pas configuré pour un code à 6 chiffres (adresse du broker absente).".into()); }
@@ -85,20 +85,25 @@ fn redeem(base: &Config, broker_url: &str, code: &str) -> Result<Credentials, St
     parse_redeem(base, &out)
 }
 
-/// Réponse du broker : { "authKey": "tskey-…", "sshPublicKey": "ssh-ed25519 …", "maxMinutes": 120 }
+/// Réponse du broker : { "authKey": "hskey-auth-…", "login_server": "https://…", "sshPublicKey": "ssh-ed25519 …", "maxMinutes": 120 }
 pub fn parse_redeem(base: &Config, json: &str) -> Result<Credentials, String> {
     let v: Value = serde_json::from_str(json).map_err(|_| "Réponse du serveur illisible.".to_string())?;
     let key = v["authKey"].as_str().unwrap_or("");
     if !sshcfg::valid_authkey(key) { return Err("Le serveur a renvoyé une clé de session invalide.".into()); }
     let pubkey = sshcfg::validate_pubkey(v["sshPublicKey"].as_str().unwrap_or("")).map_err(|e| format!("Clé SSH du serveur invalide : {e}"))?;
     let max = v["maxMinutes"].as_u64().map(|m| m.clamp(5, 480) as u32).unwrap_or(base.max_minutes);
-    Ok(Credentials { auth_key: key.into(), cfg: Config { pubkey, max_minutes: max, allow_user: base.allow_user.clone(), host: None } })
+    // Adresse du serveur de contrôle : fournie par le broker (jamais écrite dans le dépôt). Obligatoire sauf clé Tailscale classique.
+    let ls = v["login_server"].as_str().or_else(|| v["loginServer"].as_str()).unwrap_or("");
+    let login_server = if ls.is_empty() {
+        if key.starts_with("tskey-") { None } else { return Err("Le serveur n'a pas renvoyé l'adresse du réseau de connexion.".into()); }
+    } else { Some(sshcfg::valid_login_server(ls)?) };
+    Ok(Credentials { auth_key: key.into(), cfg: Config { pubkey, max_minutes: max, allow_user: base.allow_user.clone(), host: None, login_server } })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn base() -> Config { Config { pubkey: String::new(), max_minutes: 120, allow_user: None, host: None } }
+    fn base() -> Config { Config { pubkey: String::new(), max_minutes: 120, allow_user: None, host: None, login_server: None } }
     #[test] fn aiguillage_selon_le_code() {
         assert_eq!(provider_for("123456").unwrap(), Provider::Broker);
         assert_eq!(provider_for(" tskey-auth-abc ").unwrap(), Provider::Direct);
@@ -107,6 +112,14 @@ mod tests {
     #[test] fn direct_refuse_cle_mal_formee() { assert!(get_session_credentials(&base(), "", "tskey-x").is_err()); }
     #[test] fn broker_sans_adresse() { assert!(get_session_credentials(&base(), "", "123456").unwrap_err().contains("broker")); }
     #[test] fn broker_http_refuse() { assert!(get_session_credentials(&base(), "http://x.test", "123456").unwrap_err().contains("HTTPS")); }
+    #[test] fn reponse_headscale() {
+        let j = r#"{"authKey":"hskey-auth-AbCdEf-0123456789abcdefghijklmnop","login_server":"https://hs.exemple.test/","sshPublicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLE x"}"#;
+        let c = parse_redeem(&base(), j).unwrap();
+        assert_eq!(c.cfg.login_server.as_deref(), Some("https://hs.exemple.test"));
+        // Clé Headscale sans adresse de serveur, ou adresse non HTTPS : refus.
+        assert!(parse_redeem(&base(), &j.replace(r#""login_server":"https://hs.exemple.test/","#, "")).is_err());
+        assert!(parse_redeem(&base(), &j.replace("https://hs", "http://hs")).is_err());
+    }
     #[test] fn reponse_valide() {
         let c = parse_redeem(&base(), r#"{"authKey":"tskey-auth-kABCDEF123456-XYZ","sshPublicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLEEXAMPLE x","maxMinutes":999}"#).unwrap();
         assert_eq!(c.cfg.max_minutes, 480); assert!(c.cfg.pubkey.starts_with("ssh-ed25519 "));

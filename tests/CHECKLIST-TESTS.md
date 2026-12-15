@@ -1,6 +1,6 @@
 # Checklist de test de bout en bout (sur VM Hyper-V jetable Windows 11, avec point de contrôle)
 
-Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorized, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (compte présent dans `group:techs`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
+Prérequis : politique Headscale stricte en place, clé de pré-autorisation (usage unique, éphémère, `tag:support-client`, ~15 min), paire de clés SSH dédiée, poste technicien sur le tailnet (compte présent dans `group:techs`). Prendre un **point de contrôle Hyper-V** avant chaque scénario.
 
 ## 0. Avant
 - [ ] `cargo test` vert sur le poste de dev ; `escale.exe --dry-run --auth-key tskey-auth-x… --pubkey-file k.pub` (build debug) lu et compris.
@@ -20,7 +20,7 @@ Prérequis : tags/ACL en place, clé Tailscale (one-off, ephemeral, preauthorize
 - [ ] `icacls C:\ProgramData\ssh\administrators_authorized_keys` : SYSTEM + Administrators seulement ; une ligne `… escale-session`.
 - [ ] `icacls C:\ProgramData\Escale` : SYSTEM + Administrators seulement.
 - [ ] Tâche `Escale-Cleanup` (SYSTEM, déclencheurs : expiration + démarrage).
-- [ ] Console Tailscale : nœud `support-<pc>-xxxx`, tag `tag:support-client`, éphémère.
+- [ ] Headscale (`headscale nodes list`) : nœud `escale-<code>`, étiquette `tag:support-client`, éphémère.
 
 ## 3. Connexion SSH depuis le poste technicien
 - [ ] `ssh support-<pc>-xxxx` avec la clé dédiée → shell PowerShell/cmd, `whoami` = compte autorisé.
@@ -56,7 +56,7 @@ Test-Path 'C:\Program Files\Tailscale'                        # False si install
 Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si installé par le script
 & 'C:\Program Files\Tailscale\tailscale.exe' status           # (si resté installé) Logged out
 ```
-- [ ] Console Tailscale : le nœud a disparu (éphémère ; sinon le supprimer à la main).
+- [ ] Headscale : le nœud a disparu (éphémère ; sinon le supprimer à la main).
 - [ ] Tailscale/OpenSSH **préinstallés** : toujours présents, sshd dans son état d'origine, `sshd_config` identique à l'original (comparer avec une copie prise avant).
 - [ ] Poste avec Tailscale déjà connecté à un autre tailnet : le script **refuse** de continuer.
 - [ ] `session.log` conservé, sans secret.
@@ -66,5 +66,5 @@ Get-WindowsCapability -Online -Name OpenSSH.Server*          # NotPresent si ins
 - [ ] Compte de domaine (`DOMAINE\nom`) : connexion OK avec le login renvoyé par `/status`.
 - [ ] **Poste Entra ID** (`AzureAD\prenom`) : point de restauration d'abord. La fenêtre annonce le compte temporaire `escale-support` ; le skill se connecte avec ce login ; `Get-LocalUser escale-support` existe pendant la session et **n'existe plus après « Terminer »** (ni son dossier `C:\Users\escale-support`) ; `C:\escale-log.txt` contient « COMPTE temporaire … cree » puis « supprime ». Tester aussi la fermeture par la croix et l'expiration (tâche de secours).
 - [ ] Proxy d'entreprise / pas d'accès à `pkgs.tailscale.com` → message clair + repli winget.
-- [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : repli (clé en argument, avertissement journalisé).
+- [ ] Tailscale ≥ 1.80 : `--auth-key=file:` accepté ; version antérieure : refus clair (Headscale exige 1.80).
 - [ ] Antivirus / SmartScreen sur l'exe non signé (voir README, signature).

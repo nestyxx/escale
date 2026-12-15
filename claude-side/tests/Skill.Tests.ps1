@@ -93,11 +93,11 @@ Describe 'Bruit SSH et known_hosts' {
 }
 
 Describe 'Masquage des secrets' {
-    It 'masque clés Tailscale, clés privées, Bearer et mots de passe' {
+    It 'masque clés Tailscale/Headscale, clés privées, Bearer et mots de passe' {
         . (Join-Path $dossier 'Escale-Rapport.ps1')
-        $txt = "cle $("tskey-" + "auth-kEXEMPLE-ABC123")`n-----BEGIN OPENSSH PRIVATE KEY-----`nAAAAfictif`n-----END OPENSSH PRIVATE KEY-----`nAuthorization: Bearer abcdefgh12345678`nNew-LocalUser -Password 'MotDePasseFictif1!'`nsecret=valeurfictive"
+        $txt = "cle $("tskey-" + "auth-kEXEMPLE-ABC123") puis $("hskey-" + "auth-HEXEMPLE-ZZ987")`n-----BEGIN OPENSSH PRIVATE KEY-----`nAAAAfictif`n-----END OPENSSH PRIVATE KEY-----`nAuthorization: Bearer abcdefgh12345678`nNew-LocalUser -Password 'MotDePasseFictif1!'`nsecret=valeurfictive"
         $r = Hide-EscaleSecrets $txt
-        foreach ($interdit in 'kEXEMPLE', 'AAAAfictif', 'abcdefgh12345678', 'MotDePasseFictif1', 'valeurfictive') { if ($r.Texte -match [regex]::Escape($interdit)) { throw "non masqué : $interdit" } }
+        foreach ($interdit in 'kEXEMPLE', 'HEXEMPLE', 'AAAAfictif', 'abcdefgh12345678', 'MotDePasseFictif1', 'valeurfictive') { if ($r.Texte -match [regex]::Escape($interdit)) { throw "non masqué : $interdit" } }
         if ($r.Masques.Count -lt 4) { throw "masques signalés : $($r.Masques.Count)" }
     }
     It 'laisse intact un texte sans secret' {

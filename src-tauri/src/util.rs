@@ -42,20 +42,25 @@ pub fn sshd_exe() -> PathBuf {
         .unwrap_or_else(default_sshd_exe)
 }
 
-/// Masque tout secret avant écriture : clés Tailscale (tskey-…) et blocs de clé privée.
+/// Masque tout secret avant écriture : clés de pré-autorisation (hskey-…, tskey-…) et blocs de clé privée.
 pub fn mask(s: &str) -> String {
     if s.contains("PRIVATE KEY") { return "[CLE PRIVEE MASQUEE]".into(); }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(i) = rest.find("tskey-") {
-        out.push_str(&rest[..i]);
-        out.push_str("tskey-***");
-        let after = &rest[i + 6..];
-        let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
-        rest = &after[end..];
+    let mut cur = s.to_string();
+    for pre in ["tskey-", "hskey-"] {
+        let mut out = String::with_capacity(cur.len());
+        let mut rest = cur.as_str();
+        while let Some(i) = rest.find(pre) {
+            out.push_str(&rest[..i]);
+            out.push_str(pre);
+            out.push_str("***");
+            let after = &rest[i + pre.len()..];
+            let end = after.find(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).unwrap_or(after.len());
+            rest = &after[end..];
+        }
+        out.push_str(rest);
+        cur = out;
     }
-    out.push_str(rest);
-    out
+    cur
 }
 
 pub fn log(level: &str, msg: &str) {
@@ -212,6 +217,8 @@ mod tests {
     fn masque_les_cles_tailscale() {
         let m = mask("up --auth-key=tskey-auth-kABC123-XYZ789 fin");
         assert!(!m.contains("XYZ789") && m.contains("tskey-***") && m.ends_with(" fin"));
+        let h = mask("up --auth-key=hskey-auth-AbC-0123456789abcdef fin");
+        assert!(!h.contains("0123456789") && h.contains("hskey-***") && h.ends_with(" fin"));
     }
     #[test]
     fn masque_les_cles_privees() {

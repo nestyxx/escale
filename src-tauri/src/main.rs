@@ -156,7 +156,7 @@ fn main() {
     let cli = has("--cleanup") || has("--dry-run") || has("--help") || has("--headless") || has("--test-openssh");
     if cli { unsafe { AttachConsole(u32::MAX); } } // affiche dans la console parente
     if has("--help") {
-        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--host NOM] [--headless --auth-key-file F] [--test-openssh] [--broker-url U] [--auth-key CODE (avec --dry-run)]");
+        println!("Escale.exe [--dry-run] [--cleanup] [--max-minutes N] [--pubkey-file F] [--allow-user U] [--host NOM] [--headless --auth-key-file F] [--test-openssh] [--broker-url U] [--login-server U (mode direct)] [--auth-key CODE (avec --dry-run)]");
         return;
     }
     util::set_dry(has("--dry-run"));
@@ -171,6 +171,7 @@ fn main() {
         max_minutes: arg_value(&args, "--max-minutes").and_then(|v| v.parse().ok()).unwrap_or(DEFAULT_MAX),
         allow_user: arg_value(&args, "--allow-user"),
         host: arg_value(&args, "--host"),
+        login_server: arg_value(&args, "--login-server").and_then(|u| sshcfg::valid_login_server(&u).ok()),
     };
 
     let broker = arg_value(&args, "--broker-url").unwrap_or_else(|| env!("ESCALE_BROKER_URL").to_string());
@@ -179,8 +180,8 @@ fn main() {
         let key = arg_value(&args, "--auth-key").unwrap_or_default();
         // Simulation : un code à 6 chiffres n'est JAMAIS échangé (le broker le consommerait).
         let c = if credentials::provider_for(&key) == Ok(credentials::Provider::Broker) {
-            util::log("DRYRUN", "[SIMULATION] Échanger le code à 6 chiffres auprès du broker (clé Tailscale + clé publique SSH + durée)");
-            credentials::Credentials { auth_key: String::new(), cfg: session::Config { pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsimulationsimulation".into(), max_minutes: cfg.max_minutes, allow_user: cfg.allow_user.clone(), host: None } }
+            util::log("DRYRUN", "[SIMULATION] Échanger le code à 6 chiffres auprès du broker (clé Headscale + serveur + clé publique SSH + durée)");
+            credentials::Credentials { auth_key: String::new(), cfg: session::Config { pubkey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIsimulationsimulation".into(), max_minutes: cfg.max_minutes, allow_user: cfg.allow_user.clone(), host: None, login_server: cfg.login_server.clone() } }
         } else {
             match credentials::get_session_credentials(&cfg, &broker, &key) { Ok(c) => c, Err(e) => { eprintln!("ERREUR : {e}"); return; } }
         };

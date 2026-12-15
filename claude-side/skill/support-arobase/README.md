@@ -4,8 +4,8 @@ Dépannage à distance d'un PC Windows client avec **Escale** (accès SSH tempor
 
 ## Prérequis (poste du technicien)
 
-- Windows 11, avec un accès **shell local** pour Claude (Claude Code, ou l'application Claude de bureau avec exécution locale). Une discussion sans accès à la machine ne peut pas atteindre le réseau Tailscale.
-- **Tailscale** installé et connecté au réseau Arobase.
+- Windows 11, avec un accès **shell local** pour Claude (Claude Code, ou l'application Claude de bureau avec exécution locale). Une discussion sans accès à la machine ne peut pas atteindre le réseau privé Headscale.
+- Client **Tailscale** (≥ 1.80) installé et rattaché au serveur **Headscale** Arobase (`tailscale up --login-server=…`).
 - Le client OpenSSH de Windows (`ssh.exe`, `scp.exe`).
 - **Microsoft Edge** (présent par défaut sous Windows 11) ou Google Chrome, pour le PDF.
 - Le fichier `~/.arobase-escale/config.json`, remis par Alexandre (jamais dans un dépôt ni dans le skill) :
@@ -50,7 +50,7 @@ Le skill est distribué comme **plug-in Claude** `arobase-support` : un fichier 
 | `Audit` | le JSON de Fixit (`Invoke-EscaleFixit` → `.Json`) |
 | `Journaux` | `{Escale, Fixit}` : texte complet (issu de `Get-EscaleLogs`) |
 
-Une section sans donnée affiche « non renseigné ». Les secrets (clés Tailscale, clés privées, Bearer, mots de passe en argument) sont **masqués automatiquement** dans les journaux et l'audit ; le rapport et le résultat de `New-EscaleReport` indiquent ce qui a été masqué.
+Une section sans donnée affiche « non renseigné ». Les secrets (clés de pré-autorisation (`hskey-`/`tskey-`), clés privées, Bearer, mots de passe en argument) sont **masqués automatiquement** dans les journaux et l'audit ; le rapport et le résultat de `New-EscaleReport` indiquent ce qui a été masqué.
 
 Sortie : `~/Documents/Arobase/Rapports/Rapport-Arobase-<client>-<AAAA-MM-JJ>.pdf`, plus deux aperçus PNG (page de garde, début d'annexe) à regarder avant de présenter le PDF. **Le rapport contient des données du client** : ne jamais le commiter, ne l'envoyer au client qu'avec l'accord d'Alexandre.
 
@@ -63,7 +63,7 @@ Relevée sur arobase.alsace le 2026-12-06 : encre `#16233f`, marque `#0b6e8f`, t
 | Symptôme | Piste |
 |---|---|
 | Kaspersky supprime ou bloque `Escale.exe` | Détection comportementale : prévenir Alexandre ; l'administrateur ajoute une exclusion dans Kaspersky Endpoint Security Cloud (par éditeur ou empreinte SHA-256, donnée dans la release GitHub). Ne pas désactiver l'antivirus d'un client. |
-| `Wait-EscaleSession` : « Tailscale pas encore connecté ? » | Vérifier que Tailscale est connecté **sur le poste du technicien** (`Test-EscaleSkill`) et que le client a bien cliqué « Autoriser ». |
+| `Wait-EscaleSession` : « Tailscale pas encore connecté ? » | Vérifier que le client Tailscale est connecté à Headscale **sur le poste du technicien** (`Test-EscaleSkill`) et que le client a bien cliqué « Autoriser ». |
 | « Session annulée (clé jetable supprimée) » | Une nouvelle session a remplacé l'ancienne : normal, relancer l'attente sur la nouvelle. |
 | « Authentification SSH refusée » | Compte Microsoft Entra ID : Escale crée un compte local temporaire `escale-support` ; demander au client les lignes « SSH REFUS » de `C:\escale-log.txt`. Ne pas essayer d'autres formes de login. |
 | « Script trop long » | Utiliser `Invoke-EscaleScript -Path`. |

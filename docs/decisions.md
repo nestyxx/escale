@@ -1,5 +1,11 @@
 # Décisions de conception
 
+## Transport réseau : Headscale (décision du 2026-12-10)
+
+Tailscale étant payant pour un usage professionnel, le serveur de contrôle est remplacé par **Headscale**, auto-hébergé (client Tailscale officiel conservé, 1.80 minimum). Escale ne contient aucune adresse d'infrastructure : le broker renvoie l'adresse du serveur avec la clé de pré-autorisation. La décision de 2026-12-05 ci-dessous (pourquoi un réseau de type Tailscale plutôt qu'un VPN ou un tunnel inverse) reste valable.
+
+Limite connue : si un client Tailscale préexistant (arrêté, non connecté) est utilisé, son adresse de serveur reste celle d'Escale après `logout` ; Escale refuse de toute façon de démarrer si Tailscale est déjà connecté.
+
 ## Transport réseau : Tailscale (décision du 2026-12-05)
 
 Alternatives étudiées : VPN OpenVPN/WireGuard du NAS ou d'un routeur Omada, tunnel SSH inverse vers un relais.

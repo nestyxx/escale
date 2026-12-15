@@ -54,8 +54,18 @@ pub fn validate_pubkey(raw: &str) -> Result<String, String> {
     Ok(format!("{t} {k}"))
 }
 
+/// Clé de pré-autorisation : Headscale (« hskey-auth-… » ou ancienne forme hexadécimale) ou Tailscale (« tskey-… », tests).
 pub fn valid_authkey(s: &str) -> bool {
-    s.starts_with("tskey-") && s.len() >= 16 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    s.len() >= 16 && s.len() <= 200 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Adresse du serveur de contrôle (Headscale) renvoyée par le broker : HTTPS, sans caractère spécial pour un shell.
+/// Retourne l'adresse sans « / » final.
+pub fn valid_login_server(s: &str) -> Result<String, String> {
+    let u = s.trim().trim_end_matches('/');
+    let ok = u.starts_with("https://") && u.len() > 10 && u.len() <= 200
+        && u[8..].chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '/' | '_'));
+    if ok { Ok(u.to_string()) } else { Err("Adresse du serveur de connexion invalide (HTTPS attendu).".into()) }
 }
 
 #[cfg(test)]
@@ -90,6 +100,15 @@ mod tests {
     #[test]
     fn validation_cle_tailscale() {
         assert!(valid_authkey("tskey-auth-kABCDEF123456-XYZ"));
+        assert!(valid_authkey("hskey-auth-AbCdEf-0123456789abcdefghijklmnop"));
         assert!(!valid_authkey("pas-une-cle") && !valid_authkey("tskey-"));
+        assert!(!valid_authkey("hskey-auth-abcdefghijkl'; calc ;"));
+    }
+    #[test]
+    fn validation_serveur_de_connexion() {
+        assert_eq!(valid_login_server("https://headscale.exemple.test/").unwrap(), "https://headscale.exemple.test");
+        assert!(valid_login_server("http://headscale.exemple.test").is_err());
+        assert!(valid_login_server("https://a.test' ; x").is_err());
+        assert!(valid_login_server("").is_err());
     }
 }

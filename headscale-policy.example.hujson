@@ -1,0 +1,26 @@
+// MODÈLE de politique d'accès Headscale pour Escale. Copiez ce fichier en headscale-policy.hujson (ignoré par git),
+// remplacez les noms d'utilisateurs par les vôtres, puis chargez-le dans Headscale (fichier de politique ou `headscale policy set`).
+// Principe : tout est interdit sauf ce qui est écrit ci-dessous.
+{
+	// Techniciens autorisés : utilisateurs Headscale (« nom@ »). Un technicien supplémentaire = une ligne.
+	"groups": {
+		"group:techs": ["technicien@"],
+	},
+
+	// Qui a le droit de poser l'étiquette des postes clients : le compte technique du broker, qui possède leurs clés.
+	"tagOwners": {
+		"tag:support-client": ["broker@"],
+	},
+
+	"acls": [
+		// Les techniciens joignent les postes clients sur SSH (port 22) UNIQUEMENT.
+		{
+			"action": "accept",
+			"src":    ["group:techs"],
+			"dst":    ["tag:support-client:22"],
+		},
+		// Aucune règle n'a « tag:support-client » comme source :
+		//  - un poste client ne peut initier AUCUNE connexion (les réponses aux connexions du technicien passent),
+		//  - les postes clients ne se voient jamais entre eux.
+	],
+}

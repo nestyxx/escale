@@ -2,6 +2,17 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.7.0] — 2026-12-10
+### Modifié
+- **Plus aucune dépendance au compte Tailscale** : Escale se connecte à un serveur **Headscale** auto-hébergé. Le client Tailscale officiel est toujours utilisé (version 1.80 minimum, sinon message clair), seul le serveur de contrôle change : `tailscale up … --login-server=<adresse>`.
+- **L'adresse du serveur n'est pas dans le dépôt** : le broker la renvoie avec la clé (`login_server`), Escale la valide (HTTPS, caractères sûrs) avant usage. Un broker qui ne la renvoie pas est refusé, sauf clé Tailscale classique (`tskey-…`, tests).
+- La clé est une **clé de pré-autorisation Headscale** (`hskey-…`) à usage unique, éphémère, valable 5 minutes et déjà étiquetée `tag:support-client` : Escale n'ajoute pas `--advertise-tags`. Fin de session : `tailscale logout`, le nœud disparaît aussitôt.
+- Les clés `hskey-…` sont masquées comme les `tskey-…` (journaux d'Escale, rapports du skill).
+- Mode direct : `--login-server https://…` avec une clé `hskey-…`.
+- Documentation : `docs/broker.md` (réponse `/redeem`, API Headscale), README, SECURITY ; modèle de politique `headscale-policy.example.hujson` (remplace `tailscale-acl.example.hujson`).
+### Skill (version 1.7.0)
+- Prérequis et textes : le poste du technicien est rattaché au serveur Headscale ; masquage des clés `hskey-` dans les rapports.
+
 ## [1.6.0] — 2026-12-07
 ### Ajouté
 - **OpenSSH Server installé par un MSI officiel de Microsoft** (projet Win32-OpenSSH, version 10.4.0.0) téléchargé directement : l'empreinte SHA-256 intégrée à Escale **et** la signature Authenticode « Microsoft Corporation » sont vérifiées avant toute installation (8 secondes mesurées sur un PC de développement). Repli : `winget` (`Microsoft.OpenSSH.Preview`), puis le composant facultatif de Windows, qui reste le dernier recours. Même schéma que Tailscale. Corrige l'échec « Les fichiers sources sont introuvables » (`0x800f081f`) observé sur un poste en Windows 11 build 26300.

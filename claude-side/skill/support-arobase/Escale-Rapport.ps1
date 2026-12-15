@@ -25,7 +25,7 @@ function ConvertTo-HtmlText {
 }
 
 function Hide-EscaleSecrets {
-  # Masque les secrets avant insertion dans un rapport : clés Tailscale (tskey-…), clés privées OpenSSH, en-têtes
+  # Masque les secrets avant insertion dans un rapport : clés de pré-autorisation (hskey-…, tskey-…), clés privées OpenSSH, en-têtes
   # Authorization/Bearer, jeton technicien, mots de passe passés en argument. Renvoie { Texte; Masques } (Masques = types et nombres).
   param([AllowNull()][string]$Text)
   $masques = [ordered]@{}
@@ -33,6 +33,7 @@ function Hide-EscaleSecrets {
   $regles = @(
     @{ Nom = 'clé privée'; Motif = '-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'; Par = '[CLÉ PRIVÉE MASQUÉE]' },
     @{ Nom = 'clé Tailscale'; Motif = 'tskey-[A-Za-z0-9_-]+'; Par = 'tskey-[MASQUÉ]' },
+    @{ Nom = 'clé Headscale'; Motif = 'hskey-[A-Za-z0-9_-]+'; Par = 'hskey-[MASQUÉ]' },
     @{ Nom = 'en-tête Authorization'; Motif = '(?i)(authorization\s*[:=]\s*)(bearer\s+)?[^\s"'']+'; Par = '$1[MASQUÉ]' },
     @{ Nom = 'jeton Bearer'; Motif = '(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}'; Par = 'Bearer [MASQUÉ]' },
     @{ Nom = 'mot de passe'; Motif = '(?i)(-password|-passwd|\bpassword|\bpasswd|\bpwd|mot de passe)(\s*[=:]\s*|\s+)(''[^'']*''|"[^"]*"|[^\s;|&]+)'; Par = '$1$2[MASQUÉ]' },

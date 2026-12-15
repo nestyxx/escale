@@ -45,6 +45,8 @@ pub struct Config {
     pub allow_user: Option<String>,
     /// Nom du poste sur le tailnet (par défaut : aléatoire). Avec un code à 6 chiffres : `escale-<code>`.
     pub host: Option<String>,
+    /// Serveur de contrôle Headscale (renvoyé par le broker avec la clé). None : clé Tailscale classique (tests).
+    pub login_server: Option<String>,
 }
 
 pub fn now_ms() -> i64 { SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0) }
@@ -140,7 +142,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
         save_state(&st);
     }
     let prog = |m: &str| { progress(m); journal(&format!("ETAPE : {m}")); crate::report::etape(m); };
-    match run_steps(&mut st, &pubkey, key, &user, &host, max, &prog) {
+    match run_steps(&mut st, &pubkey, key, cfg.login_server.as_deref(), &user, &host, max, &prog) {
         Ok(()) => {
             st.active = true;
             if dry() { st.ts_dns = "(simulation)".into(); log("DRYRUN", "[SIMULATION] Afficher le nom du poste et le compte à rebours"); }
@@ -157,7 +159,7 @@ pub fn start(cfg: &Config, key: &str, progress: &dyn Fn(&str)) -> Result<State, 
     }
 }
 
-fn run_steps(st: &mut State, pubkey: &str, key: &str, user: &str, host: &str, max: u32, progress: &dyn Fn(&str)) -> Result<(), String> {
+fn run_steps(st: &mut State, pubkey: &str, key: &str, login_server: Option<&str>, user: &str, host: &str, max: u32, progress: &dyn Fn(&str)) -> Result<(), String> {
     // 1. Tâche de secours AVANT toute modification
     progress("Mise en place de la protection de fin de session…");
     let at = (chrono::Local::now() + chrono::Duration::minutes(max as i64)).format("%Y-%m-%dT%H:%M:%S").to_string();
@@ -209,7 +211,7 @@ Start-Service Tailscale -EA SilentlyContinue
     // 2b. Connexion Tailscale EN PREMIER : une clé invalide ou expirée échoue en quelques secondes,
     //     avant l'installation d'OpenSSH (qui peut durer près de 20 minutes sur certains postes).
     progress("Connexion au réseau sécurisé Arobase…");
-    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false --unattended (clé masquée)"), || {
+    step(&format!("tailscale up --hostname={host} --accept-dns=false --accept-routes=false --unattended --login-server={} (clé masquée)", login_server.unwrap_or("(défaut)")), || {
         let ts = tailscale_exe();
         let ver = run(&ts, &["version"])?.1;
         let nums: Vec<u32> = ver.lines().next().unwrap_or("").split('.').take(2).filter_map(|x| x.trim().parse().ok()).collect();
@@ -223,7 +225,14 @@ Start-Service Tailscale -EA SilentlyContinue
             warn("Tailscale < 1.80 : clé passée en argument (visible brièvement dans les processus).");
             format!("--auth-key={key}")
         };
-        let r = run(&ts, &["up", &hn, "--accept-dns=false", "--accept-routes=false", "--unattended", "--reset", &auth]);
+        let mut args: Vec<String> = vec!["up".into(), hn.clone(), "--accept-dns=false".into(), "--accept-routes=false".into(), "--unattended".into(), "--reset".into(), auth.clone()];
+        if let Some(ls) = login_server {
+            // Headscale exige un client >= 1.80. Pas de --advertise-tags : la clé porte déjà l'étiquette.
+            if !by_file { return Err("Le client Tailscale installé sur ce poste est trop ancien (version 1.80 minimum requise). Contactez le technicien.".into()); }
+            args.push(format!("--login-server={ls}"));
+        }
+        let argv: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        let r = run(&ts, &argv);
         let _ = fs::remove_file(&key_file);
         let (code, out) = r?;
         if code != 0 { return Err(format!("tailscale up a échoué : {out}")); }
