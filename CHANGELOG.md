@@ -2,6 +2,10 @@
 
 Format : [Semantic Versioning](https://semver.org/lang/fr/). 
 
+## [1.8.0] — 2026-12-15
+### Ajouté
+- **Services Windows requis par Tailscale** : le MSI de Tailscale refuse de s'installer (erreur 1603, « Please re-enable the following services: iphlpsvc ») quand `Dnscache`, `iphlpsvc`, `netprofm` ou `WinHttpAutoProxySvc` sont désactivés, ce qui arrive sur des postes durcis. Escale remet en « Manuel » (et démarre) ceux qui sont désactivés avant d'installer Tailscale, le note dans l'état de session et au journal (`SERVICES desactives par l'administrateur du poste…`), puis les **remet sur « Désactivé »** au nettoyage, après la désinstallation de Tailscale.
+
 ## [Skill 1.7.2] — 2026-12-15
 ### Corrigé
 - **Clé SSH jetable avec une phrase secrète involontaire sous PowerShell 7** : `ssh-keygen -N '""'` donne une chaîne vide sous Windows PowerShell 5.1 mais la phrase secrète littérale `""` sous PowerShell 7.3 et plus. La clé était alors refusée en `BatchMode` (« Permission denied (publickey) »), des codes à 6 chiffres étaient brûlés pour rien et le message orientait à tort vers un compte Entra ID. `New-EscaleSession` lance maintenant `ssh-keygen` par `Start-Process` avec une ligne de commande explicite (même résultat sous 5.1 et 7.x) puis **vérifie que la clé se charge sans phrase secrète** ; sinon il s'arrête avant d'afficher un code.

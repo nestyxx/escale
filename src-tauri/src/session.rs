@@ -21,6 +21,8 @@ pub struct State {
     pub expires_ms: i64,
     pub installed_tailscale: bool,
     pub installed_openssh: bool,
+    /// Services Windows requis par Tailscale que l'administrateur du poste avait DÉSACTIVÉS et qu'Escale a remis en « Manuel » le temps de la session (à remettre sur « Désactivé » au nettoyage).
+    pub svc_reenabled: Vec<String>,
     /// Comment OpenSSH Server a été installé : « msi », « winget » ou « windows » (vide : inconnu ou non installé par Escale).
     pub openssh_how: String,
     pub sshd_prev_start: String,
@@ -181,6 +183,19 @@ fn run_steps(st: &mut State, pubkey: &str, key: &str, login_server: Option<&str>
     })?;
 
     // 2. Tailscale
+    // Le MSI de Tailscale refuse de s'installer (erreur 1603, condition de lancement) si l'un de ces services est désactivé.
+    // Escale le remet en « Manuel » le temps de la session et l'état d'origine est restauré au nettoyage.
+    step("Vérifier les services Windows requis par Tailscale (Dnscache, iphlpsvc, netprofm, WinHttpAutoProxySvc) ; remettre en Manuel ceux qui sont désactivés", || {
+        let out = ps(r#"$ch = @(); foreach($n in 'Dnscache','iphlpsvc','netprofm','WinHttpAutoProxySvc'){ $s = Get-Service $n -EA SilentlyContinue; if($s -and $s.StartType -eq 'Disabled'){ $ch += $n } }; $ch -join ',' "#)?;
+        let names: Vec<String> = out.split(',').map(|x| x.trim().to_string()).filter(|x| matches!(x.as_str(), "Dnscache" | "iphlpsvc" | "netprofm" | "WinHttpAutoProxySvc")).collect();
+        if names.is_empty() { return Ok(()); }
+        st.svc_reenabled = names.clone();
+        save_state(st);
+        journal(&format!("SERVICES desactives par l'administrateur du poste, remis en Manuel le temps de la session : {}", names.join(", ")));
+        warn(&format!("Services Windows désactivés sur ce poste et requis par Tailscale : {} (remis en Manuel pendant la session, restaurés à la fin).", names.join(", ")));
+        for n in &names { ps(&format!("Set-Service -Name {n} -StartupType Manual; Start-Service -Name {n} -EA SilentlyContinue"))?; }
+        Ok(())
+    })?;
     progress("Préparation de Tailscale (cela peut prendre une minute)…");
     if tailscale_exe().exists() {
         info("Tailscale déjà installé : conservé à la fin.");
@@ -436,6 +451,15 @@ pub fn cleanup() {
             ps(r#"$e = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*','HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*' -EA SilentlyContinue | Where-Object { $_.DisplayName -eq 'Tailscale' } | Select-Object -First 1
 if($e -and $e.PSChildName -match '^\{'){ Start-Process msiexec.exe -ArgumentList "/x $($e.PSChildName) /qn /norestart" -Wait }
 elseif($e -and $e.UninstallString){ Start-Process cmd.exe -ArgumentList "/c $($e.UninstallString) /quiet" -Wait }"#).map(|_| ())
+        });
+    }
+    if let Some(names) = st.as_ref().map(|s| s.svc_reenabled.clone()).filter(|n| !n.is_empty()) {
+        attempt("remise des services Windows dans leur état d'origine (désactivés)", || {
+            for n in names.iter().filter(|n| matches!(n.as_str(), "Dnscache" | "iphlpsvc" | "netprofm" | "WinHttpAutoProxySvc")) {
+                ps(&format!("Stop-Service -Name {n} -Force -EA SilentlyContinue; Set-Service -Name {n} -StartupType Disabled"))?;
+            }
+            journal(&format!("SERVICES remis dans leur etat d'origine (desactives) : {}", names.join(", ")));
+            Ok(())
         });
     }
     if st.as_ref().map(|s| s.installed_openssh).unwrap_or(false) {

@@ -24,7 +24,7 @@
 
 Aider un client à distance oblige souvent à installer un outil de prise en main, à ouvrir un port ou à lui faire lire des identifiants. Escale fait l'inverse : **un seul exécutable signé**, aucun port ouvert chez le client, un **code à 6 chiffres à usage unique**, une durée limitée, et **le client voit chaque commande** que le technicien lance. À la fin (bouton, expiration, fermeture de la fenêtre, plantage, redémarrage), tout est désinstallé et nettoyé.
 
-> **État : version 1.7.1.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → réseau privé → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
+> **État : version 1.8.0.** Exécutable **signé** (Arobase SAS) dans les [releases](https://github.com/nestyxx/escale/releases), SHA-256 dans les notes. Testé de bout en bout en conditions réelles (Windows 11, code à 6 chiffres → broker n8n → réseau privé → SSH → Fixit en JSON → nettoyage complet, avec Kaspersky actif). Reste à valider : poste vierge sans OpenSSH (installation lente possible, ~20 min observées) ; **comptes Microsoft Entra ID (`AzureAD\…`) : Microsoft indique que Windows OpenSSH ne les prend pas en charge**, Escale tente la connexion, avertit le client et journalise les refus (voir « Limites connues »).
 
 ## Transparence pour le client
 
@@ -57,6 +57,7 @@ Sans broker, le client peut coller directement une clé de pré-autorisation (`h
 | `sshd_config` | bloc balisé **en tête** : clé publique seule, mot de passe interdit, `AllowUsers`, `LogLevel INFO`, écoute **uniquement sur l'IP du réseau privé** | bloc retiré (le reste du fichier est intact) |
 | Clé publique SSH | ajoutée à `C:\ProgramData\ssh\administrators_authorized_keys` (ACL SYSTEM + Administrateurs) | seule notre ligne est retirée ; fichier supprimé s'il est vide |
 | Pare-feu | règle « Escale SSH » : TCP 22 **depuis 100.64.0.0/10 uniquement** ; la règle OpenSSH par défaut (ouverte à tous) est **désactivée** | règle supprimée, règle d'origine réactivée si elle l'était |
+| Services `Dnscache`, `iphlpsvc`, `netprofm`, `WinHttpAutoProxySvc` | **seulement s'ils sont désactivés** : remis en Manuel (Tailscale refuse de s'installer sinon) | remis sur « Désactivé » |
 | Tâche planifiée `Escale-Cleanup` (SYSTEM) | filet de sécurité : nettoie à l'expiration et **au redémarrage**, même si Escale a été tué | supprimée |
 | `C:\ProgramData\Escale` (accès SYSTEM + Administrateurs) | état, copie de secours de l'exe (c'est elle qui sert d'enveloppe SSH), flux d'activité | tout supprimé **sauf `session.log`** |
 | `C:\escale-log.txt` | historique lisible des commandes du technicien | **conservé** (c'est la trace pour le client) |
@@ -157,6 +158,7 @@ Consentement explicite (rien ne démarre sans clic), durée limitée, clé publi
 - **1.3.0** : compte local temporaire `escale-support` pour les postes Entra ID (sshd ne retrouve pas ces comptes), journal complet des évènements sshd de la session.
 - **1.3.1** : correctif de la création du compte temporaire `escale-support` (description trop longue pour Windows).
 - **1.3.2** : correctif de l'ajout du compte temporaire au groupe Administrateurs.
+- **1.8.0** : les services Windows désactivés que Tailscale exige (`iphlpsvc`…) sont remis en Manuel le temps de la session, puis restaurés.
 - **1.7.1** : l'échec d'installation de Tailscale affiche enfin sa cause (téléchargement direct et `winget`).
 - **1.7.0** : réseau privé **Headscale** auto-hébergé à la place du compte Tailscale (le client Tailscale officiel reste, ≥ 1.80) ; l'adresse du serveur est renvoyée par le broker avec la clé.
 - **1.6.0** : OpenSSH Server installé par le MSI officiel de Microsoft (empreinte et signature vérifiées), repli winget puis composant Windows ; `sshd.exe` retrouvé d'après le service ; `Escale.exe --test-openssh`.
